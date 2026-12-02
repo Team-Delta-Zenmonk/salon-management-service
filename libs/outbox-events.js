@@ -9,4 +9,9 @@ module.exports = {
     EXCHANGE_TYPE: "topic",
     ROUTING_KEY: "onboarding.otp",
   },
+  SUBSCRIPTION_EXPIRY_RUN: {
+    TYPE: "salon.subscription.expiry_run",
+    EXCHANGE_TYPE: "topic",
+    ROUTING_KEY: "subscription.expiry",
+  },
 };

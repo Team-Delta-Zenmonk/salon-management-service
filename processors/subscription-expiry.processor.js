@@ -1,9 +1,12 @@
-const cron = require("node-cron");
-const { Salon } = require("../models");
 const { Op } = require("sequelize");
+const { Salon } = require("../models");
 
-const expireSubscriptions = async () => {
-  try {
+class SubscriptionExpiryProcessor {
+  getHandlerName() {
+    return "SubscriptionExpiryProcessor";
+  }
+
+  async handleEvent() {
     const now = new Date();
 
     const [reactivated] = await Salon.update(
@@ -21,10 +24,7 @@ const expireSubscriptions = async () => {
       {
         where: {
           subscription_status: "trial",
-          trial_ends_at: {
-            [Op.ne]: null,
-            [Op.lt]: now,
-          },
+          trial_ends_at: { [Op.ne]: null, [Op.lt]: now },
           [Op.or]: [
             { subscription_expires_at: null },
             { subscription_expires_at: { [Op.lt]: now } },
@@ -38,10 +38,7 @@ const expireSubscriptions = async () => {
       {
         where: {
           subscription_status: "active",
-          subscription_expires_at: {
-            [Op.ne]: null,
-            [Op.lt]: now,
-          },
+          subscription_expires_at: { [Op.ne]: null, [Op.lt]: now },
           [Op.or]: [
             { trial_ends_at: null },
             { trial_ends_at: { [Op.lt]: now } },
@@ -52,24 +49,10 @@ const expireSubscriptions = async () => {
 
     if (reactivated > 0 || expiredTrials > 0 || expiredPlans > 0) {
       console.log(
-        `[SubscriptionExpiryJob] Reactivated ${reactivated} salon(s). Expired ${expiredTrials} trial(s) and ${expiredPlans} paid plan(s).`,
+        `[SubscriptionExpiryProcessor] Reactivated ${reactivated} salon(s). Expired ${expiredTrials} trial(s) and ${expiredPlans} paid plan(s).`,
       );
     }
-  } catch (error) {
-    console.error(
-      "[SubscriptionExpiryJob] Error running subscription expiry job:",
-      error.message,
-    );
   }
-};
+}
 
-cron.schedule("0 * * * *", async () => {
-  console.log(
-    "[SubscriptionExpiryJob] Running hourly subscription expiry check...",
-  );
-  await expireSubscriptions();
-});
-
-module.exports = {
-  expireSubscriptions,
-};
+module.exports = SubscriptionExpiryProcessor;

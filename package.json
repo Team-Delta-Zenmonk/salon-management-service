@@ -15,7 +15,8 @@
     "seed:undo:all": "npx sequelize-cli db:seed:undo:all",
     "email:dev": "email dev --dir=templates --port=2525",
     "dispatch-messages": "node message-bus/cli-commands/dispatch-messages.js",
-    "handle-messages": "node message-bus/cli-commands/handle-messages.js"
+    "handle-messages": "node message-bus/cli-commands/handle-messages.js",
+    "expire-subscriptions": "node message-bus/cli-commands/expire-subscriptions.js"
   },
   "repository": {
     "type": "git",
