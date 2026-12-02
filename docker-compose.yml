@@ -61,6 +61,22 @@ services:
     networks:
       - salon_management_network
 
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: salon-management-rabbitmq
+    restart: always
+    ports:
+      - ${RABBITMQ_PORT:-5672}:5672
+      - ${RABBITMQ_MGMT_PORT:-15672}:15672
+    environment:
+      - RABBITMQ_DEFAULT_USER=${RABBITMQ_USERNAME:-guest}
+      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD:-guest}
+      - RABBITMQ_DEFAULT_VHOST=${RABBITMQ_VHOST:-/}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - salon_management_network
+
 networks:
   salon_management_network:
     name: salon_management_shared_network
@@ -70,6 +86,7 @@ volumes:
   pg_data: {}
   pgadmin_data: {}
   redis_data: {}
+  rabbitmq_data: {}
 
 
 

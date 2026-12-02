@@ -1,11 +1,13 @@
+const crypto = require("crypto");
 const { error } = require("../libs");
-const { salonRepository, salonOnboardingRepository } = require("../repository");
+const { salonRepository, salonOnboardingRepository, outboxMessageRepository } = require("../repository");
+const { ONBOARDING_OTP_SEND } = require("../libs/outbox-events");
 const mailService = require("./mail.service");
 const { hashPassword } = require("../libs/hash");
 const { generateOtp, now, addMinutes } = require("../libs/otp");
 const jwt = require("jsonwebtoken");
 const { buildOtpVerificationEmailHtml, buildSalonLiveEmailHtml } = require("../templates");
-const { enqueueNotificationJob } = require("../jobs/notification.worker");
+const notificationService = require("./notification.service");
 
 const OTP_TTL_MINUTES = parseInt(process.env.OTP_TTL_MINUTES || "5");
 const OTP_LENGTH = parseInt(process.env.OTP_LENGTH || "6");
@@ -56,19 +58,21 @@ exports.initOnboarding = async (payload) => {
       });
     }
 
-    const otpHtml = buildOtpVerificationEmailHtml({
-      userName: name || "Salon Owner",
-      otpCode: otp,
-      expiryMinutes: OTP_TTL_MINUTES,
-      actionType: "NEW_OTP",
-      email,
-    });
-
-    await mailService.sendMailToUser(
-      email,
-      `Verify your ${process.env.BRAND_NAME || "salon"} account`,
-      `Your OTP is ${otp}. It expires in ${OTP_TTL_MINUTES} minutes.`,
-      otpHtml
+    await outboxMessageRepository.create(
+      {
+        message_id: crypto.randomUUID(),
+        type: ONBOARDING_OTP_SEND.TYPE,
+        exchange_type: ONBOARDING_OTP_SEND.EXCHANGE_TYPE,
+        routing_key: ONBOARDING_OTP_SEND.ROUTING_KEY,
+        body: {
+          email,
+          name,
+          otp,
+          expiryMinutes: OTP_TTL_MINUTES,
+          actionType: "NEW_OTP",
+        },
+      },
+      { transaction },
     );
 
     return { message: "OTP sent to your email", email };
@@ -116,7 +120,7 @@ exports.verifyOnboarding = async (payload) => {
     return { token, salon };
   });
 
-  enqueueNotificationJob({
+  notificationService.sendNotification({
     salonId: result.salon.id,
     type: "SALON_ONBOARDED",
     title: "Welcome!",

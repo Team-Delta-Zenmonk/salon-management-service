@@ -4,7 +4,6 @@ const pdfGeneratorService = require("./pdf-generator.service");
 const uploadService = require("./upload.service");
 const { InvoiceType } = require("../models/invoice/invoice-types");
 const { BookingSource, BookingStatus } = require("../models/booking/booking-types");
-const { PaymentPolicy } = require("../models/salon/salon-types");
 
 const derivePaymentStatus = (paid, total) => {
   if (paid >= total && total > 0) return "PAID";
@@ -259,17 +258,6 @@ exports.getInvoiceUrl = async ({ invoiceId }) => {
 
   if (!invoice) {
     throw new error.NotFound("Invoice not found");
-  }
-
-  if (!invoice.invoice_url) {
-    try {
-      const updated = await exports.generateInvoice({ invoiceId: invoice.id });
-      if (updated?.invoice_url) {
-        return { url: updated.invoice_url };
-      }
-    } catch (err) {
-      console.warn("[InvoiceService] On-demand PDF generation failed:", err.message);
-    }
   }
 
   return { url: invoice.invoice_url || null };

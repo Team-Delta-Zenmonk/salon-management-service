@@ -1,0 +1,18 @@
+module.exports = {
+  username: process.env.RABBITMQ_USERNAME || "guest",
+  password: process.env.RABBITMQ_PASSWORD || "guest",
+  host: process.env.RABBITMQ_HOST || "localhost",
+  port: Number(process.env.RABBITMQ_PORT) || 5672,
+  vhost: process.env.RABBITMQ_VHOST || "/",
+  appName: process.env.APP_NAME || "salon-management",
+  topicExchange: process.env.RABBITMQ_TOPIC_EXCHANGE || "salon.topic",
+  directExchange: process.env.RABBITMQ_DIRECT_EXCHANGE || "salon.direct",
+  primaryQueue: process.env.RABBITMQ_PRIMARY_QUEUE || "salon.primary.queue",
+  retryQueue: process.env.RABBITMQ_RETRY_QUEUE || "salon.retry.queue",
+  errorQueue: process.env.RABBITMQ_ERROR_QUEUE || "salon.error.queue",
+  retryBindingKey: process.env.RABBITMQ_RETRY_BINDING_KEY || "salon.retry",
+  errorBindingKey: process.env.RABBITMQ_ERROR_BINDING_KEY || "salon.error",
+  delayedRetriesNumber: Number(process.env.FAILED_MESSAGE_DELAYED_RETRIES) || 3,
+  immediateRetriesNumber: Number(process.env.FAILED_MESSAGE_IMMEDIATE_RETRIES) || 2,
+  retryQueueMessageTtl: Number(process.env.RETRY_QUEUE_MESSAGE_TTL) || 60000,
+};

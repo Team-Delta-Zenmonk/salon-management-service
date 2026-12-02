@@ -13,7 +13,7 @@ const {
 const { isReservedSlug } = require("../libs/reserved-slugs");
 const mailService = require("./mail.service");
 const { buildSalonLiveEmailHtml } = require("../templates");
-const { enqueueNotificationJob } = require("../jobs/notification.worker");
+const notificationService = require("./notification.service");
 const { enqueueInvoiceJob } = require("../jobs/invoice.worker");
 const {
   salonRepository,
@@ -198,7 +198,7 @@ exports.updateSalon = async (payload) => {
   }
 
   if (isNewlyOnboarded) {
-    enqueueNotificationJob({
+    notificationService.sendNotification({
       salonId: currentSalon.id,
       type: "SALON_ONBOARDED",
       title: "Storefront is Live!",

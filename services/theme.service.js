@@ -11,7 +11,7 @@ const {
   InvoicePaymentStatus,
 } = require("../models/invoice/invoice-types");
 const { enqueueInvoiceJob } = require("../jobs/invoice.worker");
-const { enqueueNotificationJob } = require("../jobs/notification.worker");
+const notificationService = require("./notification.service");
 const socketManager = require("../libs/socket.manager");
 
 exports.getThemesForSalon = async (payload) => {
@@ -423,7 +423,7 @@ exports.handleThemePaymentSucceeded = async (paymentIntent) => {
     }
 
     try {
-      enqueueNotificationJob({
+      notificationService.sendNotification({
         salonId: parsedSalonId,
         type: "THEME_PURCHASED",
         title: "Theme Purchased Successfully!",

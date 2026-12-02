@@ -22,4 +22,6 @@ module.exports = {
   subscriptionPlanRepository: require("./subscription-plan.repository"),
   notificationRepository: require("./notification.repository"),
   storefrontThemeRepository: require("./storefront-theme.repository"),
+  outboxMessageRepository: require("./outbox-message.repository"),
+  inboxMessageRepository: require("./inbox-message.repository"),
 };

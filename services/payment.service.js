@@ -5,7 +5,7 @@ const { paymentRepository, bookingRepository, cartRepository, salonRepository, i
 const { PaymentStatus } = require("../models/payment/payment-types");
 const { BookingStatus } = require("../models/booking/booking-types");
 const { PaymentPolicy } = require("../models/salon/salon-types");
-const { enqueueNotificationJob } = require("../jobs/notification.worker");
+const notificationService = require("./notification.service");
 const { enqueueInvoiceJob } = require("../jobs/invoice.worker");
 const { getCurrencyConfig, toStripeAmount } = require("../common/currencies.config");
 const invoiceService = require("./invoice.service");
@@ -269,7 +269,7 @@ exports.handlePaymentSucceeded = async (paymentIntent) => {
   }
 
   if (wasPending && targetBooking) {
-    enqueueNotificationJob({
+    notificationService.sendNotification({
       salonId: targetBooking.salon_id,
       bookingId: targetBooking.id,
       type: "BOOKING_CONFIRMED",

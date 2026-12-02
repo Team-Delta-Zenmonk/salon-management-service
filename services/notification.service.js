@@ -1,5 +1,53 @@
 const { notificationRepository } = require("../repository");
 const { error } = require("../libs");
+const socketManager = require("../libs/socket.manager");
+const { logger } = require("../libs/event-error");
+
+exports.sendNotification = async ({
+  salonId,
+  bookingId,
+  type,
+  title,
+  message,
+  data,
+  transaction = null,
+}) => {
+  if (!salonId || !type || !title || !message) {
+    throw new Error("sendNotification: salonId, type, title, and message are required");
+  }
+
+  try {
+    const notification = await notificationRepository.create(
+      {
+        salon_id: salonId,
+        booking_id: bookingId ?? null,
+        type,
+        title,
+        message,
+        data: data ?? {},
+      },
+      transaction ? { transaction } : {},
+    );
+
+    const emit = () => {
+      socketManager.sendToSalon(salonId, {
+        event: "NOTIFICATION_RECEIVED",
+        data: notification,
+      });
+    };
+
+    if (transaction?.afterCommit) {
+      transaction.afterCommit(emit);
+    } else {
+      emit();
+    }
+
+    return notification;
+  } catch (err) {
+    logger.error(`[NotificationService] Failed for Salon #${salonId}:`, err);
+    throw err;
+  }
+};
 
 exports.listNotifications = async (payload) => {
   const { salon, query } = payload;

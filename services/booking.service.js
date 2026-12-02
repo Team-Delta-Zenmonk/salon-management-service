@@ -33,7 +33,7 @@ const {
 const { PaymentPolicy } = require("../models/salon/salon-types");
 const { PaymentStatus } = require("../models/payment/payment-types");
 const { enqueueInvoiceJob } = require("../jobs/invoice.worker");
-const { enqueueNotificationJob } = require("../jobs/notification.worker");
+const notificationService = require("./notification.service");
 const invoiceService = require("./invoice.service");
 const paymentService = require("./payment.service");
 const { getCurrencyConfig } = require("../common/currencies.config");
@@ -421,7 +421,7 @@ exports.createBooking = async (payload) => {
   );
 
   if (result.action === "BOOKING_CREATED" && result.booking.status === BookingStatus.ENUM.CONFIRMED) {
-    enqueueNotificationJob({
+    notificationService.sendNotification({
       salonId: result.booking.salon_id,
       bookingId: result.booking.id,
       type: "BOOKING_CREATED",
@@ -851,7 +851,7 @@ exports.createAdminBooking = async (payload) => {
   }
 
   const clientName = createdBooking.admin_booking?.name || createdBooking.customer?.name || "Client";
-  enqueueNotificationJob({
+  notificationService.sendNotification({
     salonId: salon.id,
     bookingId: createdBooking.id,
     type: "BOOKING_CREATED",
@@ -1150,7 +1150,7 @@ exports.updateAdminBooking = async (payload) => {
   );
 
   if (previousStatus !== BookingStatus.ENUM.CANCELLED && updatedBooking.status === BookingStatus.ENUM.CANCELLED) {
-    enqueueNotificationJob({
+    notificationService.sendNotification({
       salonId: salon.id,
       bookingId: updatedBooking.id,
       type: "BOOKING_CANCELLED",
@@ -1163,7 +1163,7 @@ exports.updateAdminBooking = async (payload) => {
       },
     }).catch((err) => console.error("[UpdateAdminBooking] Notification error:", err.message));
   } else if (previousStatus !== BookingStatus.ENUM.COMPLETED && updatedBooking.status === BookingStatus.ENUM.COMPLETED) {
-    enqueueNotificationJob({
+    notificationService.sendNotification({
       salonId: salon.id,
       bookingId: updatedBooking.id,
       type: "BOOKING_COMPLETED",
@@ -1179,7 +1179,7 @@ exports.updateAdminBooking = async (payload) => {
     previousDate !== new Date(updatedBooking.booking_date).getTime() ||
     previousStartTime !== new Date(updatedBooking.booking_start_time).getTime()
   ) {
-    enqueueNotificationJob({
+    notificationService.sendNotification({
       salonId: salon.id,
       bookingId: updatedBooking.id,
       type: "BOOKING_RESCHEDULED",
@@ -1405,7 +1405,7 @@ exports.rescheduleBooking = async (payload) => {
     },
   );
 
-  enqueueNotificationJob({
+  notificationService.sendNotification({
     salonId: result.salon_id,
     bookingId: result.id,
     type: "BOOKING_RESCHEDULED",
@@ -1462,7 +1462,7 @@ exports.deleteAdminBooking = async (payload) => {
     },
   );
 
-  enqueueNotificationJob({
+  notificationService.sendNotification({
     salonId: salon.id,
     bookingId: null,
     type: "BOOKING_DELETED",
@@ -1570,7 +1570,7 @@ exports.cancelBooking = async (payload) => {
     },
   );
 
-  enqueueNotificationJob({
+  notificationService.sendNotification({
     salonId: cancelledBooking.salon_id,
     bookingId: cancelledBooking.id,
     type: "BOOKING_CANCELLED",

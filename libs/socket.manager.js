@@ -15,48 +15,34 @@ class SocketManager {
       pingInterval: 25000,
     });
 
-    this.io.on("connection", (socket) => {
-      const salonId = socket.handshake.auth?.salonId || socket.handshake.query?.salonId;
-
-      if (!salonId) {
-        console.warn("[SocketManager] Connection rejected: salonId not provided");
-        socket.disconnect(true);
-        return;
-      }
-
-      const room = `salon_${salonId}`;
-      socket.join(room);
-
-      console.log(`[SocketManager] Salon #${salonId} connected (socket: ${socket.id}, room: ${room})`);
-
-      socket.emit("CONNECTED", {
-        salonId,
-        message: "Connected to real-time notification stream",
-      });
-
-      socket.on("disconnect", (reason) => {
-        console.log(`[SocketManager] Salon #${salonId} disconnected (reason: ${reason})`);
-      });
-    });
-
+    this.io.on("connection", (socket) => this._handleConnection(socket));
     console.log("[SocketManager] Socket.IO server initialized");
   }
 
-  sendToSalon(salonId, payload) {
-    if (!this.io) {
-      console.warn("[SocketManager] Cannot emit: Socket.IO not initialized");
-      return false;
+  _handleConnection(socket) {
+    const salonId = socket.handshake.auth?.salonId || socket.handshake.query?.salonId;
+    if (!salonId) {
+      socket.disconnect(true);
+      return;
     }
 
     const room = `salon_${salonId}`;
-    const socketsInRoom = this.io.sockets.adapter.rooms.get(room);
-    const count = socketsInRoom ? socketsInRoom.size : 0;
+    socket.join(room);
+    socket.emit("CONNECTED", {
+      salonId,
+      message: "Connected to real-time notification stream",
+    });
+  }
 
-    const eventName = payload.event || "NOTIFICATION_RECEIVED";
-    const dataToSend = payload.data !== undefined ? payload.data : payload;
+  sendToSalon(salonId, payload) {
+    if (!salonId || !payload || !this.io) return false;
 
-    this.io.to(room).emit(eventName, dataToSend);
+    const room = `salon_${salonId}`;
+    const event = payload.event || "NOTIFICATION_RECEIVED";
+    const data = payload.data !== undefined ? payload.data : payload;
+    const count = this.io.sockets.adapter.rooms.get(room)?.size || 0;
 
+    this.io.to(room).emit(event, data);
     return count > 0;
   }
 
@@ -68,5 +54,4 @@ class SocketManager {
   }
 }
 
-const socketManager = new SocketManager();
-module.exports = socketManager;
+module.exports = new SocketManager();

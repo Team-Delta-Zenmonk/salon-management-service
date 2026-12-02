@@ -13,7 +13,9 @@
     "seed": "npx sequelize-cli db:seed:all",
     "seed:undo": "npx sequelize-cli db:seed:undo",
     "seed:undo:all": "npx sequelize-cli db:seed:undo:all",
-    "email:dev": "email dev --dir=templates --port=2525"
+    "email:dev": "email dev --dir=templates --port=2525",
+    "dispatch-messages": "node message-bus/cli-commands/dispatch-messages.js",
+    "handle-messages": "node message-bus/cli-commands/handle-messages.js"
   },
   "repository": {
     "type": "git",
@@ -27,9 +29,10 @@
   "homepage": "https://github.com/Team-Delta-Zenmonk/salon-management-service#readme",
   "dependencies": {
     "@react-email/components": "^1.0.12",
+    "amqplib": "^2.4.3",
     "bcrypt": "^6.0.0",
-    "bullmq": "^6.3.6",
     "cloudinary": "^2.8.0",
+    "commander": "^12.1.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
@@ -38,6 +41,7 @@
     "express-rate-limit": "^8.7.0",
     "firebase-admin": "^13.6.0",
     "ioredis": "^6.0.0",
+    "jsonrepair": "^3.15.0",
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.0.2",
     "node-cron": "^4.2.1",
