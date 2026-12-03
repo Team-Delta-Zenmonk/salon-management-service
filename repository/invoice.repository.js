@@ -7,9 +7,9 @@ class InvoiceRepository extends BaseRepository {
   }
 
   async findInvoiceWithDetails(criteria, options = {}) {
-    return await this.model.findOne({
+    return await this.getModel().findOne({
       where: criteria,
-      include: [
+      include: this.scopeIncludes([
         {
           association: "booking",
           required: false,
@@ -25,9 +25,7 @@ class InvoiceRepository extends BaseRepository {
             },
           ],
         },
-        { association: "salon", required: false },
-        { association: "theme", required: false },
-      ],
+      ]),
       ...options,
     });
   }
@@ -40,9 +38,9 @@ class InvoiceRepository extends BaseRepository {
     limit = 10,
   }) {
     const offset = (page - 1) * limit;
-    const { count, rows } = await this.model.findAndCountAll({
+    const { count, rows } = await this.getModel().findAndCountAll({
       where: criteria,
-      include,
+      include: this.scopeIncludes(include),
       order,
       offset,
       limit,

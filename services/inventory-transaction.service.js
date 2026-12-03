@@ -8,7 +8,6 @@ exports.createTransaction = async (payload) => {
 
   const item = await inventoryItemRepository.findOne({
     uuid: body.item_uuid,
-    salon_id: salon.id,
   });
   if (!item) throw new error.NotFound("Inventory item not found");
 
@@ -20,7 +19,6 @@ exports.createTransaction = async (payload) => {
   const created = await inventoryTransactionRepository.create({
     ...body,
     item_id: item.id,
-    salon_id: salon.id,
   });
 
   await inventoryItemRepository.update({
@@ -39,12 +37,11 @@ exports.listTransactions = async (payload) => {
   const item_uuid = query.item_uuid;
   const search = query.search;
 
-  const where = { salon_id: salon.id };
+  const where = {};
 
   if (item_uuid) {
     const item = await inventoryItemRepository.findOne({
       uuid: item_uuid,
-      salon_id: salon.id,
     });
     if (!item) {
       throw new error.NotFound("Inventory item not found");
@@ -91,7 +88,7 @@ exports.listTransactions = async (payload) => {
 exports.getTransaction = async (payload) => {
   const { salon, params } = payload;
 
-  const transaction = await inventoryTransactionRepository.findOne({ uuid: params.uuid, salon_id: salon.id }, ["item"]);
+  const transaction = await inventoryTransactionRepository.findOne({ uuid: params.uuid }, ["item"]);
   if (!transaction) {
     throw new error.NotFound("Inventory transaction not found");
   }
@@ -104,13 +101,11 @@ exports.updateTransaction = async (payload) => {
 
   const transaction = await inventoryTransactionRepository.findOne({
     uuid: params.uuid,
-    salon_id: salon.id,
   });
   if (!transaction) throw new error.NotFound("Inventory transaction not found");
 
   const item = await inventoryItemRepository.findOne({
     id: transaction.item_id,
-    salon_id: salon.id,
   });
   if (!item) throw new error.NotFound("Inventory item not found");
 

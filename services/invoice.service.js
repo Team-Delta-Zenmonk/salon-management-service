@@ -1,5 +1,5 @@
-const { invoiceRepository, salonRepository, bookingRepository } = require("../repository");
-const { error } = require("../libs");
+const { invoiceRepository, platformInvoiceRepository, salonRepository, bookingRepository, salonMetadataRepository } = require("../repository");
+const { error, tenantContext } = require("../libs");
 const pdfGeneratorService = require("./pdf-generator.service");
 const uploadService = require("./upload.service");
 const { InvoiceType } = require("../models/invoice/invoice-types");
@@ -112,7 +112,6 @@ exports.createBookingInvoice = async (booking, options = {}) => {
       invoice_number: invoiceNumber,
       invoice_type: InvoiceType.ENUM.BOOKING,
       booking_id: booking.id,
-      salon_id: booking.salon_id,
       grand_total: totalAmount,
       amount_paid: paidAmount,
       balance_due: balanceDue,
@@ -133,14 +132,21 @@ exports.createBookingInvoice = async (booking, options = {}) => {
 exports.generateInvoice = async ({ invoiceId }) => {
   const isNumeric = !isNaN(invoiceId) && !isNaN(parseFloat(invoiceId));
   const criteria = isNumeric ? { id: Number(invoiceId) } : { uuid: invoiceId };
-  const invoice = await invoiceRepository.findInvoiceWithDetails(criteria);
+  const activeSchema = tenantContext.getSchema();
+  const targetRepo = activeSchema ? invoiceRepository : platformInvoiceRepository;
+  const invoice = activeSchema
+    ? await invoiceRepository.findInvoiceWithDetails(criteria)
+    : await platformInvoiceRepository.findOne(criteria, ["salon"]);
 
   if (!invoice) {
     console.error(`[InvoiceService] Invoice #${invoiceId} not found.`);
     return null;
   }
 
-  const salon = invoice.salon || (await salonRepository.findOne({ id: invoice.salon_id }));
+  const salon = activeSchema
+    ? (await salonRepository.findOne({ schema_name: activeSchema })) ||
+      (await salonMetadataRepository.findOne({}))
+    : invoice.salon || (invoice.salon_id ? await salonRepository.findOne({ id: invoice.salon_id }) : null);
   const booking = invoice.booking;
 
   const customer = booking
@@ -174,7 +180,7 @@ exports.generateInvoice = async ({ invoiceId }) => {
   }
 
   if (invoiceUrl) {
-    await invoiceRepository.update({
+    await targetRepo.update({
       payload: { invoice_url: invoiceUrl },
       criteria: { id: invoice.id },
     });
@@ -191,21 +197,65 @@ exports.getInvoices = async ({ salon, query = {} }) => {
     throw new error.BadRequest("Salon not found");
   }
 
-  const type = query.type || "ALL";
+  const type = (query.type || "ALL").toUpperCase();
   const page = Math.max(1, parseInt(query.page) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(query.limit) || 10));
+  const offset = (page - 1) * limit;
 
-  const criteria = { salon_id: currentSalon.id };
-  if (type && type !== "ALL") {
-    criteria.invoice_type = type.toUpperCase();
+  let result;
+  const sortDir = (query.order || query.sort || "DESC").toUpperCase() === "ASC" ? "ASC" : "DESC";
+
+  if (type === InvoiceType.ENUM.BOOKING) {
+    result = await invoiceRepository.findPaginated({
+      criteria: { invoice_type: InvoiceType.ENUM.BOOKING },
+      page,
+      limit,
+      order: [["created_at", sortDir]],
+    });
+  } else if (type === "SUBSCRIPTION" || type === "THEME") {
+    const { rows, count } = await platformInvoiceRepository.findAndCountAll({
+      criteria: { salon_id: currentSalon.id, invoice_type: type },
+      limit,
+      offset,
+      order: [["created_at", sortDir]],
+    });
+    result = {
+      invoices: rows,
+      pagination: {
+        total: count,
+        page,
+        limit,
+        totalPages: Math.ceil(count / limit),
+      },
+    };
+  } else {
+    const [platformRows, tenantRows] = await Promise.all([
+      platformInvoiceRepository.findAll({
+        criteria: { salon_id: currentSalon.id },
+        order: [["created_at", sortDir]],
+      }),
+      invoiceRepository.findAll({
+        criteria: {},
+        order: [["created_at", sortDir]],
+      }),
+    ]);
+
+    const combined = [...platformRows, ...tenantRows].sort((a, b) => {
+      const timeA = new Date(a.created_at || a.issued_at || 0).getTime();
+      const timeB = new Date(b.created_at || b.issued_at || 0).getTime();
+      return sortDir === "ASC" ? timeA - timeB : timeB - timeA;
+    });
+
+    result = {
+      invoices: combined.slice(offset, offset + limit),
+      pagination: {
+        total: combined.length,
+        page,
+        limit,
+        totalPages: Math.ceil(combined.length / limit),
+      },
+    };
   }
-
-  const result = await invoiceRepository.findPaginated({
-    criteria,
-    page,
-    limit,
-    order: [["created_at", "DESC"]],
-  });
 
   const formattedInvoices = (result.invoices || []).map((inv) => {
     const raw = inv.toJSON ? inv.toJSON() : inv;
@@ -244,6 +294,10 @@ exports.getInvoiceUrl = async ({ invoiceId }) => {
     : { invoice_number: invoiceId };
 
   let invoice = await invoiceRepository.findOne(criteria);
+
+  if (!invoice) {
+    invoice = await platformInvoiceRepository.findOne(criteria);
+  }
 
   if (!invoice && isNumeric) {
     invoice = await invoiceRepository.findOne({ booking_id: Number(invoiceId) });

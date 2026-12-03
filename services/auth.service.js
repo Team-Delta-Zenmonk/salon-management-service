@@ -7,6 +7,7 @@ const mailService = require("./mail.service");
 const { buildForgotPasswordEmailHtml, buildResetPasswordEmailHtml } = require("../templates");
 const { hashPassword, comparePassword } = require("../libs/hash");
 const admin = require("../config/firebase");
+const tenantContext = require("../libs/tenant-context");
 
 exports.loginSalon = async (payload) => {
   const { email, password } = payload.body;
@@ -24,12 +25,24 @@ exports.loginSalon = async (payload) => {
   }
 
   const accessToken = jwt.sign(
-    { email: salon.email, uuid: salon.uuid, type: "salon" },
+    {
+      email: salon.email,
+      uuid: salon.uuid,
+      salon_uuid: salon.uuid,
+      schema_name: salon.schema_name,
+      type: "salon",
+    },
     process.env.JWT_SECRET,
     { expiresIn: "2d" }
   );
   const refreshToken = jwt.sign(
-    { email: salon.email, uuid: salon.uuid, type: "salon" },
+    {
+      email: salon.email,
+      uuid: salon.uuid,
+      salon_uuid: salon.uuid,
+      schema_name: salon.schema_name,
+      type: "salon",
+    },
     process.env.JWT_REFRESH_SECRET || process.env.JWT_SECRET + "_refresh",
     { expiresIn: "30d" }
   );
@@ -54,7 +67,13 @@ exports.refreshSalonToken = async (refreshToken) => {
       throw new error.BadRequest("Salon not found");
     }
     const accessToken = jwt.sign(
-      { email: salon.email, uuid: salon.uuid, type: "salon" },
+      {
+        email: salon.email,
+        uuid: salon.uuid,
+        salon_uuid: salon.uuid,
+        schema_name: salon.schema_name,
+        type: "salon",
+      },
       process.env.JWT_SECRET,
       { expiresIn: "2d" }
     );
@@ -65,7 +84,11 @@ exports.refreshSalonToken = async (refreshToken) => {
 };
 
 exports.loginCustomer = async (payload) => {
-  const { token } = payload.body;
+  const { token, salon_uuid } = payload.body;
+  const schemaName = tenantContext.getSchema();
+  if (!schemaName) {
+    throw new error.BadRequest("Tenant context is required for customer login");
+  }
 
   const decodedToken = await admin.auth().verifyIdToken(token);
   const { email, uid, name, picture, phone_number } = decodedToken;
@@ -81,13 +104,28 @@ exports.loginCustomer = async (payload) => {
     });
   }
 
+  const resolvedSalonUuid = payload.salon?.uuid || salon_uuid || null;
   const jwtToken = jwt.sign(
-    { email: customer.email, uuid: customer.uuid, role: "customer", type: "customer" },
+    {
+      email: customer.email,
+      uuid: customer.uuid,
+      salon_uuid: resolvedSalonUuid,
+      schema_name: schemaName,
+      role: "customer",
+      type: "customer",
+    },
     process.env.JWT_SECRET,
     { expiresIn: "2d" }
   );
   const refreshToken = jwt.sign(
-    { email: customer.email, uuid: customer.uuid, role: "customer", type: "customer" },
+    {
+      email: customer.email,
+      uuid: customer.uuid,
+      salon_uuid: resolvedSalonUuid,
+      schema_name: schemaName,
+      role: "customer",
+      type: "customer",
+    },
     process.env.JWT_REFRESH_SECRET || process.env.JWT_SECRET + "_refresh",
     { expiresIn: "30d" }
   );
@@ -107,12 +145,25 @@ exports.refreshCustomerToken = async (refreshToken) => {
     if (decoded.type !== "customer") {
       throw new error.Forbidden("Invalid token type");
     }
-    const customer = await customerRepository.findOne({ uuid: decoded.uuid });
+    if (!decoded.schema_name) {
+      throw new error.Forbidden("Missing tenant schema in refresh token");
+    }
+
+    const customer = await tenantContext.run(decoded.schema_name, () =>
+      customerRepository.findOne({ uuid: decoded.uuid })
+    );
     if (!customer) {
       throw new error.BadRequest("Customer not found");
     }
     const jwtToken = jwt.sign(
-      { email: customer.email, uuid: customer.uuid, role: "customer", type: "customer" },
+      {
+        email: customer.email,
+        uuid: customer.uuid,
+        salon_uuid: decoded.salon_uuid || null,
+        schema_name: decoded.schema_name,
+        role: "customer",
+        type: "customer",
+      },
       process.env.JWT_SECRET,
       { expiresIn: "2d" }
     );

@@ -6,8 +6,8 @@ class NotificationRepository extends BaseRepository {
     super(payload);
   }
 
-  async markAsRead(uuid, salonId) {
-    const [updatedRows] = await this.model.update(
+  async markAsRead(uuid) {
+    const [updatedRows] = await this.getModel().update(
       {
         is_read: true,
         read_at: new Date(),
@@ -15,22 +15,20 @@ class NotificationRepository extends BaseRepository {
       {
         where: {
           uuid,
-          salon_id: salonId,
         },
       },
     );
     return updatedRows > 0;
   }
 
-  async markAllAsRead(salonId) {
-    const [updatedRows] = await this.model.update(
+  async markAllAsRead() {
+    const [updatedRows] = await this.getModel().update(
       {
         is_read: true,
         read_at: new Date(),
       },
       {
         where: {
-          salon_id: salonId,
           is_read: false,
         },
       },

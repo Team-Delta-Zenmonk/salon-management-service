@@ -4,4 +4,5 @@ module.exports = {
   uploadMiddleware: require("./upload.middleware"),
   subscriptionMiddleware: require("./subscription.middleware"),
   rateLimitMiddleware: require("./rate-limit.middleware"),
+  tenantMiddleware: require("./tenant.middleware"),
 };

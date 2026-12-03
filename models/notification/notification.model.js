@@ -3,12 +3,9 @@ const { Model } = require("sequelize");
 
 module.exports = (sequelize, DataTypes) => {
   class Notification extends Model {
-    static associate(models) {
-      this.belongsTo(models.Salon, {
-        foreignKey: "salon_id",
-        as: "salon",
-      });
+    static isTenantModel = true;
 
+    static associate(models) {
       this.belongsTo(models.Booking, {
         foreignKey: "booking_id",
         as: "booking",
@@ -29,14 +26,6 @@ module.exports = (sequelize, DataTypes) => {
         defaultValue: DataTypes.UUIDV4,
         unique: true,
         allowNull: false,
-      },
-      salon_id: {
-        type: DataTypes.INTEGER,
-        allowNull: false,
-        references: {
-          model: "salons",
-          key: "id",
-        },
       },
       booking_id: {
         type: DataTypes.INTEGER,

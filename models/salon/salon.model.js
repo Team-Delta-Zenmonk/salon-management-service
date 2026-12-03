@@ -10,62 +10,36 @@ const { HolidayType } = require("../holiday/holiday-types");
 
 module.exports = (sequelize, DataTypes) => {
   class Salon extends Model {
+    static isTenantModel = false;
     static associate(models) {
-      this.hasMany(models.Staff, {
-        foreignKey: "salon_id",
-        as: "staff",
-      });
-      this.hasMany(models.Category, {
-        foreignKey: "salon_id",
-        as: "categories",
-      });
-
-      this.hasMany(models.Service, {
-        foreignKey: "salon_id",
-        as: "services",
-      });
-      this.hasMany(models.Cart, {
-        foreignKey: "salon_id",
-        as: "carts",
-      });
-
-      this.hasMany(models.Holiday, {
-        foreignKey: "parent_id",
-        constraints: false,
-        as: "holidays",
-        scope: {
-          holiday_type: HolidayType.ENUM.SALON,
-        },
-      });
-
-      this.hasMany(models.Booking, {
-        foreignKey: "salon_id",
-        as: "bookings",
-      });
-      this.hasMany(models.ItemsCategory, {
-        foreignKey: "salon_id",
-        as: "itemsCategory",
-      });
-      this.hasMany(models.InventoryItem, {
-        foreignKey: "salon_id",
-        as: "inventoryItems",
-      });
-      this.hasMany(models.InventoryTransaction, {
-        foreignKey: "salon_id",
-        as: "inventoryTransactions",
-      });
-      this.hasMany(models.Invoice, {
-        foreignKey: "salon_id",
-        as: "invoices",
-      });
-      this.hasMany(models.Notification, {
-        foreignKey: "salon_id",
-        as: "notifications",
-      });
       this.belongsTo(models.StorefrontTheme, {
         foreignKey: "storefront_theme_id",
         as: "storefrontTheme",
       });
+      if (models.SalonSubscription) {
+        this.hasMany(models.SalonSubscription, {
+          foreignKey: "salon_id",
+          as: "subscriptions",
+        });
+      }
+      if (models.SalonTheme) {
+        this.hasMany(models.SalonTheme, {
+          foreignKey: "salon_id",
+          as: "salonThemes",
+        });
+      }
+      if (models.PlatformInvoice) {
+        this.hasMany(models.PlatformInvoice, {
+          foreignKey: "salon_id",
+          as: "platformInvoices",
+        });
+      }
+      if (models.TenantMigration) {
+        this.hasMany(models.TenantMigration, {
+          foreignKey: "salon_id",
+          as: "tenantMigrations",
+        });
+      }
     }
   }
   Salon.init(
@@ -201,6 +175,16 @@ module.exports = (sequelize, DataTypes) => {
       subscription_expires_at: {
         type: DataTypes.DATE,
         allowNull: true,
+      },
+      schema_name: {
+        type: DataTypes.STRING(64),
+        allowNull: true,
+        unique: true,
+      },
+      schema_status: {
+        type: DataTypes.ENUM("pending", "success", "failed"),
+        allowNull: false,
+        defaultValue: "pending",
       },
       created_at: {
         type: DataTypes.DATE,

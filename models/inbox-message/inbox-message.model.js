@@ -2,7 +2,9 @@
 const { Model } = require("sequelize");
 
 module.exports = (sequelize, DataTypes) => {
-  class InboxMessage extends Model {}
+  class InboxMessage extends Model {
+    static isTenantModel = false;
+  }
 
   InboxMessage.init(
     {

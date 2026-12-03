@@ -1,15 +1,16 @@
-const { authMiddleware, subscriptionMiddleware } = require("../middlewares");
+const { authMiddleware, subscriptionMiddleware, tenantMiddleware } = require("../middlewares");
 
 const router = require("express").Router();
 
 const salonOperationalGate = [
   authMiddleware.authSalonMiddleware,
+  tenantMiddleware.requireReadyTenantSchema,
   subscriptionMiddleware.subscriptionGateMiddleware,
 ];
 
 router.use("/auth", require("./auth.router"));
 router.use("/salon-onboardings", require("./salon-onboarding.router"));
-router.use("/salons/services", salonOperationalGate, require("./service.router"));
+router.use("/salons/services", require("./service.router"));
 router.use("/salons/categories", salonOperationalGate, require("./category.router"));
 router.use("/salons/staffs", salonOperationalGate, require("./staff.router"));
 router.use("/salons/staff-services", salonOperationalGate, require("./staff-service.router"));

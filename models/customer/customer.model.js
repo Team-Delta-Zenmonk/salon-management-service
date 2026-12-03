@@ -3,6 +3,8 @@ const { Model } = require("sequelize");
 
 module.exports = (sequelize, DataTypes) => {
   class Customer extends Model {
+    static isTenantModel = true;
+
     static associate(models) {
       this.hasOne(models.Cart, {
         foreignKey: "customer_id",

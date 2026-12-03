@@ -4,6 +4,8 @@ const { PriceType } = require("../service/service-types");
 
 module.exports = (sequelize, DataTypes) => {
   class StaffService extends Model {
+    static isTenantModel = true;
+
     static associate(models) {
       this.belongsTo(models.Service, {
         foreignKey: "service_id",

@@ -53,7 +53,7 @@ app.use(
       }
     },
     methods: ["GET", "POST", "DELETE", "PUT", "PATCH", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "stripe-signature", "X-Requested-With", "Accept"],
+    allowedHeaders: ["Content-Type", "Authorization", "stripe-signature", "X-Requested-With", "Accept", "x-salon-slug", "x-salon-uuid"],
     exposedHeaders: ["x-refreshed-access-token"],
     credentials: true,
   }),

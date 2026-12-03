@@ -6,6 +6,8 @@ const { PaymentPolicy } = require("../salon/salon-types");
 
 module.exports = (sequelize, DataTypes) => {
   class Booking extends Model {
+    static isTenantModel = true;
+
     static associate(models) {
       this.hasMany(models.BookingService, {
         foreignKey: "booking_id",
@@ -15,11 +17,6 @@ module.exports = (sequelize, DataTypes) => {
       this.belongsTo(models.Customer, {
         foreignKey: "customer_id",
         as: "customer",
-      });
-
-      this.belongsTo(models.Salon, {
-        foreignKey: "salon_id",
-        as: "salon",
       });
 
       this.hasMany(models.Payment, {
@@ -48,14 +45,6 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: true,
         references: {
           model: "customers",
-          key: "id",
-        },
-      },
-      salon_id: {
-        type: DataTypes.INTEGER,
-        allowNull: false,
-        references: {
-          model: "salons",
           key: "id",
         },
       },

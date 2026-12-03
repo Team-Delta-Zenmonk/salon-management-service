@@ -9,7 +9,6 @@ exports.createCategory = async (payload) => {
     return await itemsCategoryRepository.create({
       ...body,
       name: body.name.trim(),
-      salon_id: salon.id,
     });
   } catch (err) {
     if (err.name === "SequelizeUniqueConstraintError") {
@@ -26,7 +25,7 @@ exports.listCategories = async (payload) => {
   const limit = Number(query.limit) || 10;
   const search = query.search;
 
-  const where = { salon_id: salon.id };
+  const where = {};
   if (search) {
     where.name = { [Op.iLike]: `%${search}%` };
   }

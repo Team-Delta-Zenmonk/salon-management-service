@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { authMiddleware } = require('../middlewares');
+const { authMiddleware, subscriptionMiddleware, tenantMiddleware } = require('../middlewares');
 const { serviceController } = require('../controllers');
 const { validate } = require('../middlewares/validate.middleware');
 const { createServiceSchema } = require('../schema/service/create-service.schema');
@@ -10,12 +10,18 @@ const { listSubServicesSchema } = require('../schema/service/list-sub-services.s
 const { listServiceStaffSchema } = require('../schema/service/list-staff.schema')
 const { listServicesSchema } = require('../schema/service/list-services.schema');
 
-router.get('/', authMiddleware.authSalonMiddleware, validate(listServicesSchema), serviceController.listServices);
-router.post('/', authMiddleware.authSalonMiddleware, validate(createServiceSchema), serviceController.createService);
-router.get('/:uuid/staffs', validate(listServiceStaffSchema), serviceController.listStaff);
-router.get('/:uuid', authMiddleware.authSalonMiddleware, validate(getServiceSchema), serviceController.getService);
-router.get('/:uuid/sub-services', authMiddleware.authSalonMiddleware, validate(listSubServicesSchema), serviceController.listSubServices);
-router.put('/:uuid', authMiddleware.authSalonMiddleware, validate(updateServiceSchema), serviceController.updateService);
-router.delete('/:uuid', authMiddleware.authSalonMiddleware, validate(deleteServiceSchema), serviceController.deleteService);
+const salonOperationalGate = [
+  authMiddleware.authSalonMiddleware,
+  tenantMiddleware.requireReadyTenantSchema,
+  subscriptionMiddleware.subscriptionGateMiddleware,
+];
+
+router.get('/', salonOperationalGate, validate(listServicesSchema), serviceController.listServices);
+router.post('/', salonOperationalGate, validate(createServiceSchema), serviceController.createService);
+router.get('/:uuid/staffs', tenantMiddleware.resolveTenantBySlugOrUuid, validate(listServiceStaffSchema), serviceController.listStaff);
+router.get('/:uuid', salonOperationalGate, validate(getServiceSchema), serviceController.getService);
+router.get('/:uuid/sub-services', salonOperationalGate, validate(listSubServicesSchema), serviceController.listSubServices);
+router.put('/:uuid', salonOperationalGate, validate(updateServiceSchema), serviceController.updateService);
+router.delete('/:uuid', salonOperationalGate, validate(deleteServiceSchema), serviceController.deleteService);
 
 module.exports = router;

@@ -1,6 +1,6 @@
 const crypto = require("crypto");
 const stripe = require("../config/stripe");
-const { error } = require("../libs");
+const { error, tenantContext } = require("../libs");
 const { paymentRepository, bookingRepository, cartRepository, salonRepository, invoiceRepository } = require("../repository");
 const { PaymentStatus } = require("../models/payment/payment-types");
 const { BookingStatus } = require("../models/booking/booking-types");
@@ -62,6 +62,8 @@ exports.generatePaymentIntentForBooking = async ({ booking, salon, attemptNo = 1
           booking_id: booking.id.toString(),
           booking_uuid: booking.uuid,
           attempt_no: attemptNo.toString(),
+          schema_name: tenantContext.getSchema() || "",
+          salon_uuid: salon.uuid,
         },
       },
       {
@@ -124,12 +126,10 @@ exports.createPaymentIntent = async (payload) => {
       throw new error.BadRequest("Booking expired");
     }
 
-    const salon = await salonRepository.findOne(
-      { id: booking.salon_id },
-      [],
-      {},
-      { transaction }
-    );
+    const activeSchema = tenantContext.getSchema();
+    const salon = activeSchema
+      ? await salonRepository.findOne({ schema_name: activeSchema })
+      : null;
 
     if (!salon || !salon.stripe_account_id) {
       throw new error.BadRequest("Salon is not ready to accept payments");
@@ -251,17 +251,19 @@ exports.handlePaymentSucceeded = async (paymentIntent) => {
     }
   });
 
+  const activeSchema = tenantContext.getSchema();
+
   if (payment.booking_id) {
     const freshBooking = await bookingRepository.findBookingWithDetails({ id: payment.booking_id });
     if (freshBooking && Number(freshBooking.amount_paid_online) >= Number(freshBooking.total_price) && Number(freshBooking.total_price) > 0) {
       const inv = await invoiceRepository.findOne({ booking_id: freshBooking.id });
       if (inv) {
-        enqueueInvoiceJob(inv.id).catch((err) => console.error("[PaymentService] Invoice job error:", err.message));
+        enqueueInvoiceJob({ invoiceId: inv.id, schemaName: activeSchema }).catch((err) => console.error("[PaymentService] Invoice job error:", err.message));
       } else {
         invoiceService
           .createBookingInvoice(freshBooking, { payment_status: "PAID", payment_method: "CARD / ONLINE" })
           .then((createdInv) => {
-            if (createdInv?.id) enqueueInvoiceJob(createdInv.id);
+            if (createdInv?.id) enqueueInvoiceJob({ invoiceId: createdInv.id, schemaName: activeSchema });
           })
           .catch((err) => console.error("[PaymentService] Invoice creation error:", err.message));
       }
@@ -269,8 +271,9 @@ exports.handlePaymentSucceeded = async (paymentIntent) => {
   }
 
   if (wasPending && targetBooking) {
+    const salon = activeSchema ? await salonRepository.findOne({ schema_name: activeSchema }) : null;
     notificationService.sendNotification({
-      salonId: targetBooking.salon_id,
+      salonId: salon?.id || null,
       bookingId: targetBooking.id,
       type: "BOOKING_CONFIRMED",
       title: "Booking Confirmed",

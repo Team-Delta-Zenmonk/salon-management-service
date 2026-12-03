@@ -1,5 +1,6 @@
 const {
   salonRepository,
+  categoryRepository,
   serviceRepository,
   staffRepository,
   staffServiceRepository,
@@ -67,14 +68,16 @@ exports.getStorefrontServices = async (payload) => {
   const { slug } = payload.params;
   const { page = 1, limit = 10, category_id, search, gender } = payload.query || {};
 
-  const salon = await salonRepository.findOne(
-    { slug: slug.toLowerCase().trim(), is_active: true },
-    [{ association: "categories" }]
-  );
+  const salon = await salonRepository.findOne({
+    slug: slug.toLowerCase().trim(),
+    is_active: true,
+  });
 
   if (!salon) {
     throw new NotFound(`Salon '${slug}' not found or inactive`);
   }
+
+  const categories = await categoryRepository.findAll({});
 
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
   const limitNum = Math.max(1, Math.min(50, parseInt(limit, 10) || 10));
@@ -90,7 +93,7 @@ exports.getStorefrontServices = async (payload) => {
   });
 
   return {
-    categories: salon.categories || [],
+    categories: categories || [],
     services,
     pagination: {
       total,
@@ -136,27 +139,14 @@ exports.getStorefrontStaff = async (payload) => {
 
 exports.getStorefrontServiceStaff = async (payload) => {
   const { slug, serviceUuid } = payload.params;
-  const { query = {} } = payload;
-
-  let salon = null;
-  if (slug) {
-    salon = await salonRepository.findBySlug(slug.toLowerCase().trim());
-    if (!salon) {
-      salon = await salonRepository.findOne({ uuid: slug });
-    }
-  }
-
-  if (!salon && query?.salon_id) {
-    salon = await salonRepository.findOne({ uuid: query.salon_id });
-  }
+  const { query = {}, salon } = payload;
 
   if (!salon) {
-    throw new NotFound(`Salon '${slug || query?.salon_id}' not found or inactive`);
+    throw new NotFound(`Salon '${slug}' not found or inactive`);
   }
 
   const service = await serviceRepository.findOne({
     uuid: serviceUuid,
-    salon_id: salon.id,
   });
 
   if (!service) {
@@ -183,14 +173,7 @@ exports.getStorefrontServiceStaff = async (payload) => {
 exports.getStorefrontSubServices = async (payload) => {
   const { slug, serviceUuid } = payload.params;
   const { page = 1, limit = 10 } = payload.query || {};
-
-  let salon = null;
-  if (slug) {
-    salon = await salonRepository.findBySlug(slug.toLowerCase().trim());
-    if (!salon) {
-      salon = await salonRepository.findOne({ uuid: slug });
-    }
-  }
+  const { salon } = payload;
 
   if (!salon) {
     throw new NotFound(`Salon '${slug}' not found or inactive`);
@@ -198,7 +181,6 @@ exports.getStorefrontSubServices = async (payload) => {
 
   const parentService = await serviceRepository.findOne({
     uuid: serviceUuid,
-    salon_id: salon.id,
     is_active: true,
   });
 
@@ -213,7 +195,6 @@ exports.getStorefrontSubServices = async (payload) => {
   const { rows: subServices, count: total } = await serviceRepository.findAndCountAll({
     criteria: {
       parent_id: parentService.id,
-      salon_id: salon.id,
       is_active: true,
     },
     offset,

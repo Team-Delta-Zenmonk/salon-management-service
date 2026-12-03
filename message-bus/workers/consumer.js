@@ -19,6 +19,7 @@ class Consumer {
     this.channel.prefetch(this.prefetchLimit);
     await this.startConsuming();
     this.logger.log(`[Consumer] Waiting for messages in ${this.config.primaryQueue}...`);
+    this.logger.log(`[Consumer] Registered event types: ${this.signatureTypes.join(", ")}`);
   }
 
   init() {

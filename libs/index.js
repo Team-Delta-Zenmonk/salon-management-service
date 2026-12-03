@@ -5,4 +5,5 @@ module.exports = {
   hash: require("./hash"),
   otp: require("./otp"),
   generateToken: require("./generate-token"),
+  tenantContext: require("./tenant-context"),
 };

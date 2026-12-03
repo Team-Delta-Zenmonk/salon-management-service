@@ -44,6 +44,7 @@ exports.getStorefrontServiceStaff = async (req, res, next) => {
     const response = await storefrontService.getStorefrontServiceStaff({
       params: req.params,
       query: req.query,
+      salon: req.salon,
     });
     return res.status(SUCCESS).json(response);
   } catch (error) {
@@ -57,6 +58,7 @@ exports.getStorefrontSubServices = async (req, res, next) => {
     const response = await storefrontService.getStorefrontSubServices({
       params: req.params,
       query: req.query,
+      salon: req.salon,
     });
     return res.status(SUCCESS).json(response);
   } catch (error) {

@@ -20,30 +20,39 @@ class SocketManager {
   }
 
   _handleConnection(socket) {
-    const salonId = socket.handshake.auth?.salonId || socket.handshake.query?.salonId;
+    const salonId = socket.handshake.auth?.salonId;
+
     if (!salonId) {
       socket.disconnect(true);
       return;
     }
 
-    const room = `salon_${salonId}`;
-    socket.join(room);
+    socket.join(`salon:${salonId}`);
+    socket.join(`salon_${salonId}`);
+
     socket.emit("CONNECTED", {
       salonId,
       message: "Connected to real-time notification stream",
     });
   }
 
-  sendToSalon(salonId, payload) {
-    if (!salonId || !payload || !this.io) return false;
+  sendToSalon(salonKey, payload) {
+    if (!salonKey || !payload || !this.io) return false;
 
-    const room = `salon_${salonId}`;
     const event = payload.event || "NOTIFICATION_RECEIVED";
     const data = payload.data !== undefined ? payload.data : payload;
-    const count = this.io.sockets.adapter.rooms.get(room)?.size || 0;
+    const rooms = [`salon:${salonKey}`, `salon_${salonKey}`];
+    let delivered = false;
 
-    this.io.to(room).emit(event, data);
-    return count > 0;
+    for (const room of rooms) {
+      const count = this.io.sockets.adapter.rooms.get(room)?.size || 0;
+      if (count > 0) {
+        this.io.to(room).emit(event, data);
+        delivered = true;
+      }
+    }
+
+    return delivered;
   }
 
   close() {

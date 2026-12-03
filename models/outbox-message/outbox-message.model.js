@@ -3,6 +3,7 @@ const { Model } = require("sequelize");
 
 module.exports = (sequelize, DataTypes) => {
   class OutboxMessage extends Model {
+    static isTenantModel = false;
     markAsSent() {
       this.status = "sent";
       this.sent_at = new Date();

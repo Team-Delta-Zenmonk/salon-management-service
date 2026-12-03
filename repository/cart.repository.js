@@ -1,5 +1,6 @@
-const { Cart } = require("../models");
+const { Cart, Salon } = require("../models");
 const BaseRepository = require("./base.repository");
+const tenantContext = require("../libs/tenant-context");
 
 class CartRepository extends BaseRepository {
   constructor(payload) {
@@ -25,8 +26,16 @@ class CartRepository extends BaseRepository {
         ],
         order: [["id", "ASC"]],
       },
-      {
-        association: "salon",
+    ];
+  }
+
+  async _attachSalon(cartInstance) {
+    if (!cartInstance) return null;
+    const cartJson = cartInstance.toJSON ? cartInstance.toJSON() : { ...cartInstance };
+    const schema = tenantContext.getSchema();
+    if (schema) {
+      const salon = await Salon.findOne({
+        where: { schema_name: schema },
         attributes: [
           "id",
           "uuid",
@@ -39,20 +48,25 @@ class CartRepository extends BaseRepository {
           "deposit_percentage",
           "stripe_account_id",
         ],
-      },
-    ];
+      });
+      cartJson.salon = salon ? salon.toJSON() : null;
+    }
+    return cartJson;
   }
 
   async getCartById(id) {
-    return await this.findOne({ id, deleted_at: null }, this.cartIncludes());
+    const cart = await this.findOne({ id, deleted_at: null }, this.cartIncludes());
+    return await this._attachSalon(cart);
   }
 
   async getCartByUuid(uuid) {
-    return await this.findOne({ uuid, deleted_at: null }, this.cartIncludes());
+    const cart = await this.findOne({ uuid, deleted_at: null }, this.cartIncludes());
+    return await this._attachSalon(cart);
   }
 
   async getActiveCartByCustomerId(customerId) {
-    return await this.findOne({ customer_id: customerId, deleted_at: null }, this.cartIncludes());
+    const cart = await this.findOne({ customer_id: customerId, deleted_at: null }, this.cartIncludes());
+    return await this._attachSalon(cart);
   }
 }
 

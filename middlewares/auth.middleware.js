@@ -10,6 +10,7 @@ const {
   customerRepository,
   adminUserRepository,
 } = require("../repository");
+const tenantContext = require("../libs/tenant-context");
 
 const COOKIE_OPTIONS = {
   httpOnly: true,
@@ -76,12 +77,21 @@ exports.authSalonMiddleware = async (req, res, next) => {
       checkAndRefreshToken(
         res,
         decoded,
-        { email: salon.email, uuid: salon.uuid, type: "salon" },
+        {
+          email: salon.email,
+          uuid: salon.uuid,
+          salon_uuid: salon.uuid,
+          schema_name: salon.schema_name,
+          type: "salon",
+        },
         "salon_jwt",
       );
 
       req.salon = salon;
-      next();
+      if (salon.schema_name) {
+        return tenantContext.run(salon.schema_name, () => next());
+      }
+      return next();
     });
   } catch (err) {
     console.error(err);
@@ -110,21 +120,38 @@ exports.authCustomerMiddleware = async (req, res, next) => {
       }
 
       const { uuid } = decoded;
-      const customer = await customerRepository.findOne({ uuid });
+      const schemaName = decoded.schema_name || tenantContext.getSchema();
 
-      if (!customer) {
-        return res.status(BAD_REQUEST).json({ error: "Customer not found" });
+      if (!schemaName) {
+        return res
+          .status(FORBIDDEN)
+          .json({ error: "Forbidden - Missing tenant schema in token" });
       }
 
-      checkAndRefreshToken(
-        res,
-        decoded,
-        { email: customer.email, uuid: customer.uuid, role: "customer", type: "customer" },
-        "customer_jwt",
-      );
+      return tenantContext.run(schemaName, async () => {
+        const customer = await customerRepository.findOne({ uuid });
 
-      req.user = customer;
-      next();
+        if (!customer) {
+          return res.status(BAD_REQUEST).json({ error: "Customer not found" });
+        }
+
+        checkAndRefreshToken(
+          res,
+          decoded,
+          {
+            email: customer.email,
+            uuid: customer.uuid,
+            salon_uuid: decoded.salon_uuid || null,
+            schema_name: schemaName,
+            role: "customer",
+            type: "customer",
+          },
+          "customer_jwt",
+        );
+
+        req.user = customer;
+        return next();
+      });
     });
   } catch (err) {
     console.error(err);
@@ -202,10 +229,19 @@ exports.optionalAuthSalonMiddleware = async (req, res, next) => {
             checkAndRefreshToken(
               res,
               decoded,
-              { email: salon.email, uuid: salon.uuid, type: "salon" },
+              {
+                email: salon.email,
+                uuid: salon.uuid,
+                salon_uuid: salon.uuid,
+                schema_name: salon.schema_name,
+                type: "salon",
+              },
               "salon_jwt",
             );
             req.salon = salon;
+            if (salon.schema_name) {
+              return tenantContext.run(salon.schema_name, () => next());
+            }
           }
         } catch (_) {}
       }

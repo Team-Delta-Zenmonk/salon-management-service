@@ -3,8 +3,11 @@ const {
   adminUserRepository,
   salonRepository,
   subscriptionPlanRepository,
-  invoiceRepository,
+  platformInvoiceRepository,
+  tenantMigrationRepository,
+  outboxMessageRepository,
 } = require("../repository");
+const { TENANT_PROVISION } = require("../libs/outbox-events");
 const { hashPassword, comparePassword } = require("../libs/hash");
 const { BadRequest, NotFound, Conflict } = require("../libs/error");
 const jwt = require("jsonwebtoken");
@@ -118,6 +121,8 @@ exports.listSalons = async (payload) => {
     status,
     plan,
     is_active,
+    schema_status,
+    exclude_schema_status,
     search,
   } = payload.query || {};
   const safeLimit = Math.min(10, Math.max(1, Number(limit) || 10));
@@ -133,6 +138,15 @@ exports.listSalons = async (payload) => {
 
   if (is_active !== undefined) {
     where.is_active = is_active === "true" || is_active === true;
+  }
+
+  if (schema_status && ["pending", "success", "failed"].includes(String(schema_status).toLowerCase())) {
+    where.schema_status = String(schema_status).toLowerCase();
+  } else if (
+    exclude_schema_status &&
+    ["pending", "success", "failed"].includes(String(exclude_schema_status).toLowerCase())
+  ) {
+    where.schema_status = { [Op.ne]: String(exclude_schema_status).toLowerCase() };
   }
 
   if (search) {
@@ -225,8 +239,14 @@ exports.onboardSalon = async (payload) => {
       expiresAt = calculateEndOfDayExpiry(new Date(), totalDays);
     }
 
+    const salonUuid = crypto.randomUUID();
+    const schemaName = `tenant_${salonUuid.replace(/-/g, "").slice(0, 16)}`;
+
     const newSalon = await salonRepository.create(
       {
+        uuid: salonUuid,
+        schema_name: schemaName,
+        schema_status: "pending",
         name,
         email,
         phone: phone || null,
@@ -238,6 +258,21 @@ exports.onboardSalon = async (payload) => {
         subscription_status: effectiveStatus,
         trial_ends_at: trialEndsAt,
         subscription_expires_at: expiresAt,
+      },
+      options,
+    );
+
+    await outboxMessageRepository.create(
+      {
+        message_id: crypto.randomUUID(),
+        type: TENANT_PROVISION.TYPE,
+        exchange_type: TENANT_PROVISION.EXCHANGE_TYPE,
+        routing_key: TENANT_PROVISION.ROUTING_KEY,
+        body: {
+          salonId: newSalon.id,
+          salonUuid: newSalon.uuid,
+          schemaName,
+        },
       },
       options,
     );
@@ -266,6 +301,8 @@ exports.onboardSalon = async (payload) => {
         slug: newSalon.slug,
         email: newSalon.email,
         is_active: newSalon.is_active,
+        schema_name: newSalon.schema_name,
+        schema_status: newSalon.schema_status,
         subscription_status: effectiveStatus,
         subscription_plan: effectivePlan,
         trial_ends_at: newSalon.trial_ends_at,
@@ -389,7 +426,7 @@ exports.updateSalonPlan = async (payload) => {
     const invoiceNumber = `INV-${Date.now().toString().slice(-6)}-${salon.id}`;
     const effectiveTxId = `MANUAL_ADMIN_${Date.now()}_${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
 
-    invoice = await invoiceRepository.create({
+    invoice = await platformInvoiceRepository.create({
       invoice_number: invoiceNumber,
       invoice_type: InvoiceType.ENUM.SUBSCRIPTION,
       salon_id: salon.id,
@@ -737,7 +774,7 @@ exports.createSubscriptionInvoice = async (payload, options = {}) => {
 
   const invoiceNumber = `INV-${Date.now().toString().slice(-6)}-${salon_id}`;
 
-  const invoice = await invoiceRepository.create(
+  const invoice = await platformInvoiceRepository.create(
     {
       invoice_number: invoiceNumber,
       invoice_type: InvoiceType.ENUM.SUBSCRIPTION,
@@ -768,4 +805,62 @@ exports.createSubscriptionInvoice = async (payload, options = {}) => {
   }
 
   return invoice;
+};
+
+exports.getSalonMigrationError = async ({ params }) => {
+  const { uuid } = params;
+  const salon = await salonRepository.findOne({ uuid });
+  if (!salon) throw new NotFound("Salon not found");
+
+  const latestMigration = await tenantMigrationRepository.findOne(
+    { salon_id: salon.id },
+    [],
+    {},
+    { order: [["created_at", "DESC"]] },
+  );
+
+  return {
+    salon_uuid: salon.uuid,
+    schema_name: salon.schema_name,
+    schema_status: salon.schema_status,
+    migration: latestMigration || null,
+  };
+};
+
+exports.retrySalonProvision = async ({ params }) => {
+  const { uuid } = params;
+  const salon = await salonRepository.findOne({ uuid });
+  if (!salon) throw new NotFound("Salon not found");
+
+  if (!salon.schema_name) {
+    throw new BadRequest("Salon does not have a schema_name assigned");
+  }
+
+  if (salon.schema_status === "success") {
+    throw new BadRequest("Salon schema is already provisioned");
+  }
+
+  await salonRepository.update({
+    payload: { schema_status: "pending" },
+    criteria: { id: salon.id },
+  });
+
+  await outboxMessageRepository.create({
+    message_id: crypto.randomUUID(),
+    type: TENANT_PROVISION.TYPE,
+    exchange_type: TENANT_PROVISION.EXCHANGE_TYPE,
+    routing_key: TENANT_PROVISION.ROUTING_KEY,
+    body: {
+      salonId: salon.id,
+      salonUuid: salon.uuid,
+      schemaName: salon.schema_name,
+    },
+  });
+
+  return {
+    message: "Tenant provisioning re-enqueued",
+    salon_uuid: salon.uuid,
+    schema_name: salon.schema_name,
+    schema_status: "pending",
+  };
 };

@@ -4,11 +4,14 @@ const { Model } = require("sequelize");
 
 module.exports = (sequelize, DataTypes) => {
   class StorefrontTheme extends Model {
+    static isTenantModel = false;
     static associate(models) {
-      this.hasMany(models.Invoice, {
-        foreignKey: "theme_id",
-        as: "invoices",
-      });
+      if (models.PlatformInvoice) {
+        this.hasMany(models.PlatformInvoice, {
+          foreignKey: "theme_id",
+          as: "platformInvoices",
+        });
+      }
       this.hasMany(models.Salon, {
         foreignKey: "storefront_theme_id",
         as: "salons",

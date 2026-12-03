@@ -11,6 +11,7 @@ class StaffServiceRepository extends BaseRepository {
   }
 
   async findStaffForServiceWithParentFallback({ service, shouldIncludeParent = false, page = 1, limit = 10 }) {
+    const schema = this.getActiveSchema() || "public";
     const pageNum = Number(page) > 0 ? Number(page) : 1;
     const limitNum = Number(limit) > 0 ? Math.min(Number(limit), 100) : 10;
     const offset = (pageNum - 1) * limitNum;
@@ -28,7 +29,7 @@ class StaffServiceRepository extends BaseRepository {
             AND staff_services.deleted_at IS NULL
             AND staff_services.staff_id NOT IN (
               SELECT sub_ss.staff_id
-              FROM staff_services sub_ss
+              FROM "${schema}"."staff_services" sub_ss
               WHERE sub_ss.service_id = :serviceId
                 AND sub_ss.deleted_at IS NOT NULL
             )
@@ -41,7 +42,7 @@ class StaffServiceRepository extends BaseRepository {
 
     const todayStr = new Date().toISOString().split("T")[0];
     const activeStaffFilter = `
-      JOIN staffs st ON st.id = staff_services.staff_id
+      JOIN "${schema}"."staffs" st ON st.id = staff_services.staff_id
         AND st.deleted_at IS NULL
         AND (
           st.end_date IS NULL
@@ -58,7 +59,7 @@ class StaffServiceRepository extends BaseRepository {
 
     const countQuery = `
       SELECT COUNT(DISTINCT staff_services.staff_id) AS total
-      FROM staff_services
+      FROM "${schema}"."staff_services"
       ${activeStaffFilter}
       WHERE ${serviceCondition}
     `;
@@ -67,7 +68,7 @@ class StaffServiceRepository extends BaseRepository {
 
     const idsQuery = `
       SELECT staff_services.staff_id, MAX(staff_services.created_at) AS latest_created_at
-      FROM staff_services
+      FROM "${schema}"."staff_services"
       ${activeStaffFilter}
       WHERE ${serviceCondition}
       GROUP BY staff_services.staff_id
@@ -150,7 +151,7 @@ class StaffServiceRepository extends BaseRepository {
     };
   }
 
-  async getStaffByService({ service_ids, salon_id }) {
+  async getStaffByService({ service_ids }) {
     const rows = await this.findAll({
       criteria: {
         service_id: {
@@ -162,7 +163,6 @@ class StaffServiceRepository extends BaseRepository {
           model: Staff,
           as: "staff",
           where: {
-            salon_id,
             [Op.and]: [getActiveStaffLiteral()],
           },
           required: true,

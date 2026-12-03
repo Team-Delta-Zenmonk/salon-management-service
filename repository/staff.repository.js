@@ -8,9 +8,8 @@ class StaffRepository extends BaseRepository {
     super(payload);
   }
 
-  async findAndCountStorefrontStaff({ salonId, search, offset = 0, limit = 10 }) {
+  async findAndCountStorefrontStaff({ search, offset = 0, limit = 10 }) {
     const criteria = {
-      salon_id: salonId,
       [Op.and]: [getActiveStaffLiteral()],
     };
 
@@ -22,7 +21,7 @@ class StaffRepository extends BaseRepository {
       ];
     }
 
-    return await this.model.findAndCountAll({
+    return await this.getModel().findAndCountAll({
       where: criteria,
       attributes: ["id", "uuid", "first_name", "last_name", "gender", "photos", "title", "active_hours"],
       offset,

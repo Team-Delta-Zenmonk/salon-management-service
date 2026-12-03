@@ -1,5 +1,5 @@
 const crypto = require("crypto");
-const { error } = require("../libs");
+const { error, tenantContext } = require("../libs");
 const stripe = require("../config/stripe");
 const {
   DayOfWeek,
@@ -22,9 +22,15 @@ const {
   staffRepository,
   staffServiceRepository,
   bookingServiceRepository,
-  invoiceRepository,
+  platformInvoiceRepository,
+  salonSubscriptionRepository,
+  outboxMessageRepository,
   subscriptionPlanRepository,
 } = require("../repository");
+const {
+  PLATFORM_SALON_UPDATED,
+  PLATFORM_SUBSCRIPTION_UPDATED,
+} = require("../libs/outbox-events");
 const { Op } = require("sequelize");
 const { Category, sequelize } = require("../models");
 const { formatStaffListTiming } = require("../utils/staff-timing.util");
@@ -193,11 +199,32 @@ exports.updateSalon = async (payload) => {
     criteria: { uuid },
   });
 
+  if (!currentSalon) {
+    currentSalon = await salonRepository.findOne({ uuid }, [], {}, {});
+  }
+
+  if (currentSalon?.schema_name) {
+    outboxMessageRepository
+      .create({
+        message_id: crypto.randomUUID(),
+        type: PLATFORM_SALON_UPDATED.TYPE,
+        exchange_type: PLATFORM_SALON_UPDATED.EXCHANGE_TYPE,
+        routing_key: PLATFORM_SALON_UPDATED.ROUTING_KEY,
+        body: {
+          salonId: currentSalon.id,
+          salonUuid: currentSalon.uuid,
+          schemaName: currentSalon.schema_name,
+          data: payload.body,
+        },
+      })
+      .catch((err) => console.error("[UpdateSalon] Outbox sync error:", err.message));
+  }
+
   if (result[0] === 0) {
     throw new error.BadRequest("Salon not updated");
   }
 
-  if (isNewlyOnboarded) {
+  if (isNewlyOnboarded && currentSalon.schema_status === "success") {
     notificationService.sendNotification({
       salonId: currentSalon.id,
       type: "SALON_ONBOARDED",
@@ -224,8 +251,11 @@ exports.getAvailableSlots = async (payload) => {
   cart = await cartRepository.getCartById(cart.id);
   if (!cart) throw new error.BadRequest("Cart not found");
 
-  cart = cart.toJSON();
-  const salon = cart.salon;
+  cart = typeof cart.toJSON === "function" ? cart.toJSON() : cart;
+  const activeSchema = tenantContext.getSchema();
+  const salon =
+    payload.salon ||
+    (activeSchema ? await salonRepository.findOne({ schema_name: activeSchema }) : null);
   if (!salon) throw new error.BadRequest("Salon not found");
 
   const cartItems = cart.cart_items.sort((a, b) => a.sequence - b.sequence);
@@ -250,7 +280,7 @@ exports.getAvailableSlots = async (payload) => {
   );
 
   const allStaffs = await staffRepository.findAll({
-    criteria: { salon_id: salon.id },
+    criteria: {},
   });
   const staffIds = allStaffs.map((s) => s.id);
 
@@ -268,7 +298,6 @@ exports.getAvailableSlots = async (payload) => {
 
   const rawStaffByService = await staffServiceRepository.getStaffByService({
     service_ids: allServiceIds,
-    salon_id: salon.id,
   });
 
   const staffByService = {};
@@ -284,7 +313,6 @@ exports.getAvailableSlots = async (payload) => {
   }
 
   const bookingsByStaff = await bookingServiceRepository.getBookingsByStaff({
-    salon_id: salon.id,
     start_date,
     days,
   });
@@ -633,7 +661,7 @@ exports.createSubscriptionPaymentIntent = async (payload) => {
   const amountInRupees = Number(dbPlan.amount);
 
   const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-  const existingPendingInvoice = await invoiceRepository.findOne(
+  const existingPendingInvoice = await platformInvoiceRepository.findOne(
     {
       salon_id: currentSalon.id,
       invoice_type: InvoiceType.ENUM.SUBSCRIPTION,
@@ -668,7 +696,7 @@ exports.createSubscriptionPaymentIntent = async (payload) => {
         } else if (intent.status === "succeeded") {
           await exports.activateSubscriptionFromWebhook(intent);
         } else {
-          await invoiceRepository.update({
+          await platformInvoiceRepository.update({
             payload: { payment_status: InvoicePaymentStatus.ENUM.FAILED },
             criteria: { id: existingPendingInvoice.id },
           });
@@ -679,14 +707,14 @@ exports.createSubscriptionPaymentIntent = async (payload) => {
         );
       }
     } else {
-      await invoiceRepository.update({
+      await platformInvoiceRepository.update({
         payload: { payment_status: InvoicePaymentStatus.ENUM.FAILED },
         criteria: { id: existingPendingInvoice.id },
       });
     }
   }
 
-  const otherPendingInvoices = await invoiceRepository.findAll({
+  const otherPendingInvoices = await platformInvoiceRepository.findAll({
     criteria: {
       salon_id: currentSalon.id,
       invoice_type: InvoiceType.ENUM.SUBSCRIPTION,
@@ -695,7 +723,7 @@ exports.createSubscriptionPaymentIntent = async (payload) => {
     attributes: ["id"],
   });
   if (otherPendingInvoices && otherPendingInvoices.length > 0) {
-    await invoiceRepository.update({
+    await platformInvoiceRepository.update({
       payload: { payment_status: InvoicePaymentStatus.ENUM.FAILED },
       criteria: { id: { [Op.in]: otherPendingInvoices.map((inv) => inv.id) } },
     });
@@ -726,7 +754,7 @@ exports.createSubscriptionPaymentIntent = async (payload) => {
   expiresAt.setDate(expiresAt.getDate() + durationDays);
   const pendingInvoiceNumber = `INV-PENDING-${Date.now().toString().slice(-6)}-${currentSalon.id}`;
 
-  await invoiceRepository.create({
+  await platformInvoiceRepository.create({
     invoice_number: pendingInvoiceNumber,
     invoice_type: InvoiceType.ENUM.SUBSCRIPTION,
     salon_id: currentSalon.id,
@@ -766,9 +794,9 @@ exports.activateSubscriptionFromWebhook = async (paymentIntent) => {
     return;
   }
 
-  return await invoiceRepository.handleManagedTransaction(
+  return await platformInvoiceRepository.handleManagedTransaction(
     async (transaction) => {
-      const existing = await invoiceRepository.findOne(
+      const existing = await platformInvoiceRepository.findOne(
         { stripe_payment_intent_id: paymentIntent.id, invoice_type: InvoiceType.ENUM.SUBSCRIPTION },
         [],
         {},
@@ -838,6 +866,43 @@ exports.activateSubscriptionFromWebhook = async (paymentIntent) => {
         options: { transaction },
       });
 
+      const subRecord = await salonSubscriptionRepository.create(
+        {
+          salon_id: currentSalon.id,
+          plan_id: dbPlan.id,
+          plan_name: dbPlan.code,
+          status: SubscriptionStatus.ENUM.ACTIVE,
+          amount: paymentIntent.amount / 100,
+          currency: (paymentIntent.currency || "INR").toUpperCase(),
+          started_at: baseDate,
+          expires_at: expiresAt,
+        },
+        { transaction },
+      );
+
+      if (currentSalon.schema_name) {
+        await outboxMessageRepository.create(
+          {
+            message_id: crypto.randomUUID(),
+            type: PLATFORM_SUBSCRIPTION_UPDATED.TYPE,
+            exchange_type: PLATFORM_SUBSCRIPTION_UPDATED.EXCHANGE_TYPE,
+            routing_key: PLATFORM_SUBSCRIPTION_UPDATED.ROUTING_KEY,
+            body: {
+              salonId: currentSalon.id,
+              salonUuid: currentSalon.uuid,
+              schemaName: currentSalon.schema_name,
+              data: {
+                subscription_id: subRecord.id,
+                subscription_plan: dbPlan.code,
+                subscription_status: SubscriptionStatus.ENUM.ACTIVE,
+                subscription_expires_at: expiresAt,
+              },
+            },
+          },
+          { transaction },
+        );
+      }
+
       const amount = paymentIntent.amount / 100;
       const invoiceNumber = `INV-${Date.now().toString().slice(-6)}-${currentSalon.id}`;
       const pmDetails = paymentIntent.payment_method_details || {};
@@ -852,8 +917,10 @@ exports.activateSubscriptionFromWebhook = async (paymentIntent) => {
             ? { upi_id: pmDetails.upi.vpa }
             : {};
 
+      let invoiceIdToEnqueue = null;
+
       if (existing && existing.payment_status === InvoicePaymentStatus.ENUM.PENDING) {
-        await invoiceRepository.update({
+        await platformInvoiceRepository.update({
           payload: {
             invoice_number: invoiceNumber,
             payment_status: InvoicePaymentStatus.ENUM.PAID,
@@ -872,9 +939,10 @@ exports.activateSubscriptionFromWebhook = async (paymentIntent) => {
           criteria: { id: existing.id },
           options: { transaction },
         });
+        invoiceIdToEnqueue = existing.id;
       } else if (!existing) {
         try {
-          await invoiceRepository.create(
+          const createdInvoice = await platformInvoiceRepository.create(
             {
               invoice_number: invoiceNumber,
               invoice_type: InvoiceType.ENUM.SUBSCRIPTION,
@@ -900,6 +968,7 @@ exports.activateSubscriptionFromWebhook = async (paymentIntent) => {
             },
             { transaction },
           );
+          invoiceIdToEnqueue = createdInvoice?.id || null;
         } catch (err) {
           if (err.name === "SequelizeUniqueConstraintError") {
             console.warn(
@@ -911,21 +980,15 @@ exports.activateSubscriptionFromWebhook = async (paymentIntent) => {
         }
       }
 
+      if (invoiceIdToEnqueue) {
+        await enqueueInvoiceJob(invoiceIdToEnqueue, { transaction });
+      }
+
       console.log(
         `[Subscription Webhook] Activated ${dbPlan.code} plan for salon ${salon_uuid} until ${expiresAt.toISOString()}`,
       );
     },
   );
-
-  const paidInvoice = await invoiceRepository.findOne({
-    stripe_payment_intent_id: paymentIntent.id,
-    invoice_type: InvoiceType.ENUM.SUBSCRIPTION,
-  });
-  if (paidInvoice) {
-    enqueueInvoiceJob(paidInvoice.id).catch((err) =>
-      console.error(`[Subscription Webhook] Failed to enqueue invoice job:`, err.message)
-    );
-  }
 };
 
 exports.handleSubscriptionPaymentFailed = async (paymentIntent) => {
@@ -940,7 +1003,7 @@ exports.handleSubscriptionPaymentFailed = async (paymentIntent) => {
   );
   if (!currentSalon) return;
 
-  const existing = await invoiceRepository.findOne({
+  const existing = await platformInvoiceRepository.findOne({
     stripe_payment_intent_id: paymentIntent.id,
     invoice_type: InvoiceType.ENUM.SUBSCRIPTION,
   });
@@ -956,7 +1019,7 @@ exports.handleSubscriptionPaymentFailed = async (paymentIntent) => {
   };
 
   if (existing) {
-    await invoiceRepository.update({
+    await platformInvoiceRepository.update({
       payload: {
         payment_status: InvoicePaymentStatus.ENUM.FAILED,
         payment_details: failureDetails,
@@ -973,7 +1036,7 @@ exports.handleSubscriptionPaymentFailed = async (paymentIntent) => {
   const invoiceNumber = `INV-FAIL-${Date.now().toString().slice(-6)}-${currentSalon.id}`;
 
   try {
-    await invoiceRepository.create({
+    await platformInvoiceRepository.create({
       invoice_number: invoiceNumber,
       invoice_type: InvoiceType.ENUM.SUBSCRIPTION,
       salon_id: currentSalon.id,
@@ -1063,7 +1126,7 @@ exports.upgradeSubscription = async (payload) => {
     `TXN_${Date.now()}_${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
 
   const existingPending = transaction_id
-    ? await invoiceRepository.findOne({
+    ? await platformInvoiceRepository.findOne({
       stripe_payment_intent_id: transaction_id,
       invoice_type: InvoiceType.ENUM.SUBSCRIPTION,
     })
@@ -1071,7 +1134,7 @@ exports.upgradeSubscription = async (payload) => {
 
   let invoice;
   if (existingPending) {
-    await invoiceRepository.update({
+    await platformInvoiceRepository.update({
       payload: {
         invoice_number: invoiceNumber,
         payment_status: InvoicePaymentStatus.ENUM.PAID,
@@ -1089,9 +1152,9 @@ exports.upgradeSubscription = async (payload) => {
       },
       criteria: { id: existingPending.id },
     });
-    invoice = await invoiceRepository.findOne({ id: existingPending.id });
+    invoice = await platformInvoiceRepository.findOne({ id: existingPending.id });
   } else {
-    invoice = await invoiceRepository.create({
+    invoice = await platformInvoiceRepository.create({
       invoice_number: invoiceNumber,
       invoice_type: InvoiceType.ENUM.SUBSCRIPTION,
       salon_id: currentSalon.id,

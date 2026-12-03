@@ -1,4 +1,5 @@
 const stripe = require("../config/stripe");
+const { tenantContext } = require("../libs");
 const { BAD_REQUEST, INTERNAL_SERVER_ERROR } = require("../libs/constants");
 const { paymentService, salonService, themeService } = require("../services");
 const { webhookEventRepository } = require("../repository");
@@ -18,21 +19,25 @@ exports.webhook = async (req, res) => {
     return res.status(BAD_REQUEST).send(`Webhook Error: ${err.message}`);
   }
 
-  try {
+  const paymentIntent = event.data?.object;
+  const metaType = paymentIntent?.metadata?.type;
+  const isPlatformEvent = metaType === "subscription" || metaType === "theme_purchase";
+  const schemaName = !isPlatformEvent ? paymentIntent?.metadata?.schema_name : null;
+
+  const processEvent = async () => {
     const existingEvent = await webhookEventRepository.findOne({
       event_id: event.id,
     });
 
     if (existingEvent) {
-      return res.json({ received: true });
+      return;
     }
 
     switch (event.type) {
       case "payment_intent.succeeded": {
-        const paymentIntent = event.data.object;
-        if (paymentIntent.metadata?.type === "subscription") {
+        if (metaType === "subscription") {
           await salonService.activateSubscriptionFromWebhook(paymentIntent);
-        } else if (paymentIntent.metadata?.type === "theme_purchase") {
+        } else if (metaType === "theme_purchase") {
           await themeService.handleThemePaymentSucceeded(paymentIntent);
         } else {
           await paymentService.handlePaymentSucceeded(paymentIntent);
@@ -41,10 +46,9 @@ exports.webhook = async (req, res) => {
       }
 
       case "payment_intent.payment_failed": {
-        const paymentIntent = event.data.object;
-        if (paymentIntent.metadata?.type === "subscription") {
+        if (metaType === "subscription") {
           await salonService.handleSubscriptionPaymentFailed(paymentIntent);
-        } else if (paymentIntent.metadata?.type === "theme_purchase") {
+        } else if (metaType === "theme_purchase") {
           await themeService.handleThemePaymentFailed(paymentIntent);
         } else {
           await paymentService.handlePaymentFailed(paymentIntent);
@@ -71,6 +75,14 @@ exports.webhook = async (req, res) => {
       } else {
         throw err;
       }
+    }
+  };
+
+  try {
+    if (schemaName) {
+      await tenantContext.run(schemaName, processEvent);
+    } else {
+      await processEvent();
     }
 
     return res.json({ received: true });

@@ -1,4 +1,4 @@
-const { error } = require("../libs");
+const { error, tenantContext } = require("../libs");
 const { DayOfWeek } = require("../models/salon/salon-types");
 const { staffRepository, staffServiceRepository, salonRepository } = require("../repository");
 const { Op, fn, col, where: sequelizeWhere } = require("sequelize");
@@ -22,7 +22,6 @@ exports.create = async (payload) => {
 
   return await staffRepository.create({
     ...body,
-    salon_id: salon.id,
   });
 };
 
@@ -31,7 +30,6 @@ exports.update = async (payload) => {
 
   const staff = await staffRepository.findOne({
     uuid: params.uuid,
-    salon_id: salon.id,
   });
   if (!staff) throw new error.NotFound("Staff not found");
 
@@ -50,7 +48,7 @@ exports.update = async (payload) => {
 
   const response = await staffRepository.update({
     payload: body,
-    criteria: { uuid: params.uuid, salon_id: salon.id },
+    criteria: { uuid: params.uuid },
   });
 
   if (response[0] === 1) return { message: "Successfully updated staff" };
@@ -65,7 +63,7 @@ exports.list = async (payload) => {
   const limit = Number(query?.limit) || 10;
   const search = query?.search;
 
-  const criteria = { salon_id: salon.id };
+  const criteria = {};
 
   if (search) {
     criteria[Op.or] = [
@@ -99,7 +97,6 @@ exports.get = async (payload) => {
   if (!salon) throw new error.NotFound("Salon not found");
 
   const staff = await staffRepository.findOne({
-    salon_id: salon.id,
     uuid: params.uuid,
   });
 
@@ -111,13 +108,14 @@ exports.listServices = async (payload) => {
 
   const staff = await staffRepository.findOne({
     uuid: params.uuid,
-    salon_id: salon.id,
   });
   if (!staff) throw new error.NotFound("Staff not found");
 
   const page = Number(query.page) > 0 ? Number(query.page) : 1;
   const limit = Number(query.limit) > 0 ? Number(query.limit) : 10;
   const offset = (page - 1) * limit;
+
+  const schema = tenantContext.getSchema() || "public";
 
   const { count, rows } = await staffServiceRepository.findAndCountAll({
     criteria: { staff_id: staff.id },
@@ -128,13 +126,13 @@ exports.listServices = async (payload) => {
           include: [
             [
               sequelize.literal(
-                `(SELECT COUNT(*)::int FROM services AS child WHERE child.parent_id = "service".id AND child.deleted_at IS NULL)`
+                `(SELECT COUNT(*)::int FROM "${schema}"."services" AS child WHERE child.parent_id = "service".id AND child.deleted_at IS NULL)`
               ),
               "sub_services_count",
             ],
             [
               sequelize.literal(
-                `(SELECT COUNT(DISTINCT child_ss.service_id)::int FROM staff_services AS child_ss JOIN services AS child_svc ON child_svc.id = child_ss.service_id WHERE child_svc.parent_id = "service".id AND child_svc.deleted_at IS NULL AND child_ss.staff_id = ${staff.id} AND child_ss.deleted_at IS NULL)`
+                `(SELECT COUNT(DISTINCT child_ss.service_id)::int FROM "${schema}"."staff_services" AS child_ss JOIN "${schema}"."services" AS child_svc ON child_svc.id = child_ss.service_id WHERE child_svc.parent_id = "service".id AND child_svc.deleted_at IS NULL AND child_ss.staff_id = ${staff.id} AND child_ss.deleted_at IS NULL)`
               ),
               "assigned_sub_services_count",
             ],
@@ -171,13 +169,11 @@ exports.remove = async (payload) => {
   const { salon, params } = payload;
 
   const staff = await staffRepository.findOne({
-    salon_id: salon.id,
     uuid: params.uuid,
   });
   if (!staff) throw new error.NotFound("Staff not found");
 
   await staffRepository.softDelete({
-    salon_id: salon.id,
     uuid: params.uuid,
   });
 

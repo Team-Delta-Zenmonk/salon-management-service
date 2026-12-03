@@ -2,17 +2,17 @@ const { Op, literal } = require("sequelize");
 const { Booking } = require("../models");
 const BaseRepository = require("./base.repository");
 const { BookingStatus } = require("../models/booking/booking-types");
+
 class BookingRepository extends BaseRepository {
   constructor(payload) {
     super(payload);
   }
 
-  async getBookingsByDate(salon_id, start_date, days) {
+  async getBookingsByDate(start_date, days) {
     const start = new Date(start_date);
     const end = new Date(start_date);
     end.setDate(end.getDate() + Number(days));
     const criteria = {
-      salon_id,
       booking_date: {
         [Op.gte]: start,
         [Op.lt]: end,
@@ -35,7 +35,6 @@ class BookingRepository extends BaseRepository {
     limit,
     start,
     end,
-    salon_id,
     payment_policy,
     staff_uuid,
     service_uuid,
@@ -44,10 +43,10 @@ class BookingRepository extends BaseRepository {
     sort_order,
     no_limit,
   }) {
+    const schema = this.getActiveSchema();
     const offset = (page - 1) * limit;
 
     const where = {
-      salon_id,
       booking_date: {
         [Op.between]: [start, end],
       },
@@ -68,7 +67,7 @@ class BookingRepository extends BaseRepository {
       where.id = {
         ...(where.id || {}),
         [Op.in]: literal(
-          `(SELECT DISTINCT bs."booking_id" FROM "booking_services" bs INNER JOIN "staffs" s ON bs."staff_id" = s."id" WHERE s."uuid" = '${staff_uuid}')`,
+          `(SELECT DISTINCT bs."booking_id" FROM "${schema}"."booking_services" bs INNER JOIN "${schema}"."staffs" s ON bs."staff_id" = s."id" WHERE s."uuid" = '${staff_uuid}')`,
         ),
       };
     }
@@ -80,7 +79,7 @@ class BookingRepository extends BaseRepository {
           {
             id: {
               [Op.in]: literal(
-                `(SELECT DISTINCT bs."booking_id" FROM "booking_services" bs INNER JOIN "services" sv ON bs."service_id" = sv."id" WHERE sv."uuid" = '${service_uuid}')`,
+                `(SELECT DISTINCT bs."booking_id" FROM "${schema}"."booking_services" bs INNER JOIN "${schema}"."services" sv ON bs."service_id" = sv."id" WHERE sv."uuid" = '${service_uuid}')`,
               ),
             },
           },
@@ -89,7 +88,7 @@ class BookingRepository extends BaseRepository {
         where.id = {
           ...(where.id || {}),
           [Op.in]: literal(
-            `(SELECT DISTINCT bs."booking_id" FROM "booking_services" bs INNER JOIN "services" sv ON bs."service_id" = sv."id" WHERE sv."uuid" = '${service_uuid}')`,
+            `(SELECT DISTINCT bs."booking_id" FROM "${schema}"."booking_services" bs INNER JOIN "${schema}"."services" sv ON bs."service_id" = sv."id" WHERE sv."uuid" = '${service_uuid}')`,
           ),
         };
       }
@@ -99,7 +98,7 @@ class BookingRepository extends BaseRepository {
 
     const queryOptions = {
       where,
-      include: [
+      include: this.scopeIncludes([
         {
           association: "customer",
           attributes: ["name", "email", "phone_number"],
@@ -117,7 +116,7 @@ class BookingRepository extends BaseRepository {
             },
           ],
         },
-      ],
+      ]),
       order,
       distinct: true,
     };
@@ -127,17 +126,13 @@ class BookingRepository extends BaseRepository {
       queryOptions.offset = offset;
     }
 
-    return await this.model.findAndCountAll(queryOptions);
+    return await this.getModel().findAndCountAll(queryOptions);
   }
 
-  async findAllCustomerBookings({ page, limit, customer_id, salon_id, status }) {
+  async findAllCustomerBookings({ page, limit, customer_id, status }) {
     const offset = (page - 1) * limit;
 
     const queryCriteria = { customer_id };
-
-    if (salon_id) {
-      queryCriteria.salon_id = salon_id;
-    }
 
     if (status === BookingStatus.ENUM.EXPIRED) {
       queryCriteria[Op.or] = [
@@ -154,13 +149,9 @@ class BookingRepository extends BaseRepository {
       queryCriteria.status = status;
     }
 
-    return await this.model.findAndCountAll({
+    return await this.getModel().findAndCountAll({
       where: queryCriteria,
-      include: [
-        {
-          association: "salon",
-          attributes: ["id", "name", "address", "logo"],
-        },
+      include: this.scopeIncludes([
         {
           association: "payments",
         },
@@ -168,7 +159,7 @@ class BookingRepository extends BaseRepository {
           association: "booking_services",
           include: [{ association: "service", attributes: ["name"] }],
         },
-      ],
+      ]),
       order: [["created_at", "DESC"]],
       limit,
       offset,
@@ -176,10 +167,7 @@ class BookingRepository extends BaseRepository {
     });
   }
 
-  async getActivePendingBooking(
-    { customer_id, salon_uuid },
-    transaction = null,
-  ) {
+  async getActivePendingBooking({ customer_id }, transaction = null) {
     const criteria = {
       customer_id,
       status: BookingStatus.ENUM.PENDING,
@@ -190,37 +178,18 @@ class BookingRepository extends BaseRepository {
 
     const include = [{ association: "booking_services" }];
 
-    if (salon_uuid) {
-      include.push({
-        association: "salon",
-        where: { uuid: salon_uuid },
-        required: true,
-      });
-    }
-
     return await this.findOne(criteria, include, {}, { transaction });
-  }
-
-  async expirePendingBookings() {
-    return await this.model.update(
-      {
-        status: BookingStatus.ENUM.EXPIRED,
-      },
-
-      {
-        where: {
-          status: BookingStatus.ENUM.PENDING,
-
-          expires_at: {
-            [Op.lt]: new Date(),
-          },
-        },
-      },
-    );
   }
 
   async findBookingWithDetails(criteria, options = {}) {
     const include = [
+      {
+        association: "customer",
+        attributes: ["id", "uuid", "name", "email", "phone_number"],
+      },
+      {
+        association: "payments",
+      },
       {
         association: "booking_services",
         include: [
@@ -234,16 +203,25 @@ class BookingRepository extends BaseRepository {
           },
         ],
       },
-      {
-        association: "customer",
-        attributes: ["id", "name", "email", "phone_number"],
-      },
-      {
-        association: "salon",
-      },
     ];
 
     return await this.findOne(criteria, include, {}, options);
+  }
+
+  async expirePendingBookings() {
+    return await this.getModel().update(
+      {
+        status: BookingStatus.ENUM.EXPIRED,
+      },
+      {
+        where: {
+          status: BookingStatus.ENUM.PENDING,
+          expires_at: {
+            [Op.lt]: new Date(),
+          },
+        },
+      },
+    );
   }
 }
 

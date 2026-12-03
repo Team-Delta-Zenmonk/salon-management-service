@@ -4,6 +4,8 @@ const { Model } = require("sequelize");
 
 module.exports = (sequelize, DataTypes) => {
   class BookingService extends Model {
+    static isTenantModel = true;
+
     static associate(models) {
       this.belongsTo(models.Booking, {
         foreignKey: "booking_id",

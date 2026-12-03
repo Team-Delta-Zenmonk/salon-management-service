@@ -26,6 +26,11 @@ class MessageHandler {
     const handlerClasses = this.signatureTypes[messageType] || [];
     const parsedBody = this.parseContent(message);
 
+    if (handlerClasses.length === 0) {
+      console.warn(`[MessageHandler] No handlers registered for type="${messageType}" (messageId=${messageId})`);
+      return;
+    }
+
     const results = await Promise.allSettled(
       handlerClasses.map(async (HandlerClass) => {
         const handler = new HandlerClass();
@@ -33,6 +38,7 @@ class MessageHandler {
 
         const alreadyHandled = await inboxMessageRepository.getInboxMessage(messageId, handlerName);
         if (alreadyHandled) {
+          console.log(`[MessageHandler] Skipping duplicate messageId=${messageId} for ${handlerName}`);
           return;
         }
 
@@ -41,11 +47,13 @@ class MessageHandler {
 
         for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
           try {
+            console.log(`[MessageHandler] Processing messageId=${messageId} type="${messageType}" with ${handlerName}`);
             await handler.handleEvent(payload);
             await inboxMessageRepository.storeInboxMessage({
               message_id: messageId,
               handler_name: handlerName,
             });
+            console.log(`[MessageHandler] Completed messageId=${messageId} with ${handlerName}`);
             return;
           } catch (err) {
             lastError = err;

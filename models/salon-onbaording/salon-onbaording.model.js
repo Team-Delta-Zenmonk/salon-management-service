@@ -3,6 +3,7 @@ const { Model } = require("sequelize");
 
 module.exports = (sequelize, DataTypes) => {
   class SalonOnboarding extends Model {
+    static isTenantModel = false;
     static associate(models) {}
   }
   SalonOnboarding.init(

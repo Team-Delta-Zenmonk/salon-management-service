@@ -8,13 +8,12 @@ class BookingServiceRepository extends BaseRepository {
     super(payload);
   }
 
-  async getBookingsByStaff({ salon_id, start_date, days, exclude_booking_id }) {
+  async getBookingsByStaff({ start_date, days, exclude_booking_id }) {
     const start = new Date(start_date);
     const end = new Date(start_date);
     end.setDate(end.getDate() + Number(days));
 
     const bookingWhere = {
-      salon_id,
       booking_date: {
         [Op.gte]: start,
         [Op.lt]: end,
@@ -38,9 +37,9 @@ class BookingServiceRepository extends BaseRepository {
       bookingWhere.id = { [Op.ne]: exclude_booking_id };
     }
 
-    const rows = await this.model.findAll({
+    const rows = await this.getModel().findAll({
       attributes: ["staff_id", "start_time", "end_time"],
-      include: [
+      include: this.scopeIncludes([
         {
           model: Booking,
           as: "booking",
@@ -48,7 +47,7 @@ class BookingServiceRepository extends BaseRepository {
           required: true,
           where: bookingWhere,
         },
-      ],
+      ]),
       where: {
         start_time: {
           [Op.gte]: start,

@@ -1,7 +1,7 @@
 const crypto = require("crypto");
 const { Op } = require("sequelize");
 const stripe = require("../config/stripe");
-const { error } = require("../libs");
+const { error, tenantContext } = require("../libs");
 const {
   cartRepository,
   bookingRepository,
@@ -41,8 +41,6 @@ const { syncCartState } = require("./cart.service");
 
 function buildBookingSnapshot({ cart, slot }) {
   return {
-    salon_id: cart.salon_id,
-
     slot: {
       start: slot.start,
       end: slot.end,
@@ -94,12 +92,10 @@ exports.createBooking = async (payload) => {
         throw new error.BadRequest("Cart not found");
       }
 
-      const salon = await salonRepository.findOne(
-        { id: cart.salon_id },
-        [],
-        {},
-        { transaction },
-      );
+      const activeSchema = tenantContext.getSchema();
+      const salon = activeSchema
+        ? await salonRepository.findOne({ schema_name: activeSchema })
+        : null;
       if (!salon || salon.is_active === false) {
         throw new error.BadRequest(
           "This salon is currently inactive and not accepting bookings",
@@ -141,7 +137,6 @@ exports.createBooking = async (payload) => {
       const activePendingBooking = await bookingRepository.findOne(
         {
           customer_id: cart.customer_id,
-          salon_id: cart.salon_id,
 
           status: BookingStatus.ENUM.PENDING,
 
@@ -297,9 +292,9 @@ exports.createBooking = async (payload) => {
       }
 
       let allowedPolicies =
-        Array.isArray(cart.salon.allowed_payment_policies) &&
-        cart.salon.allowed_payment_policies.length > 0
-          ? [...cart.salon.allowed_payment_policies]
+        Array.isArray(salon.allowed_payment_policies) &&
+        salon.allowed_payment_policies.length > 0
+          ? [...salon.allowed_payment_policies]
           : [PaymentPolicy.ENUM.PAY_AT_VENUE];
 
       if (!salon?.stripe_account_id) {
@@ -334,7 +329,7 @@ exports.createBooking = async (payload) => {
         depositAmount = cart.total_price;
       } else if (preference === PaymentPolicy.ENUM.PARTIAL_DEPOSIT) {
         const calculatedDeposit = Math.round(
-          cart.total_price * ((cart.salon.deposit_percentage || 0) / 100),
+          cart.total_price * ((salon.deposit_percentage || 0) / 100),
         );
         depositAmount = Math.min(cart.total_price, Math.max(calculatedDeposit, currencyConfig.minChargeAmount));
       }
@@ -348,7 +343,6 @@ exports.createBooking = async (payload) => {
       const booking = await bookingRepository.create(
         {
           customer_id: cart.customer_id,
-          salon_id: cart.salon_id,
           total_price: cart.total_price,
           total_duration: cart.total_duration,
           booking_type: BookingType.ENUM.SINGLE,
@@ -414,6 +408,7 @@ exports.createBooking = async (payload) => {
       return {
         action: "BOOKING_CREATED",
         booking,
+        salonId: salon.id,
         clientSecret,
         paymentId,
       };
@@ -422,7 +417,7 @@ exports.createBooking = async (payload) => {
 
   if (result.action === "BOOKING_CREATED" && result.booking.status === BookingStatus.ENUM.CONFIRMED) {
     notificationService.sendNotification({
-      salonId: result.booking.salon_id,
+      salonId: result.salonId,
       bookingId: result.booking.id,
       type: "BOOKING_CREATED",
       title: "New Booking Received",
@@ -496,7 +491,6 @@ exports.listBookings = async (payload) => {
     limit,
     start,
     end,
-    salon_id: salon.id,
     payment_policy,
     staff_uuid,
     service_uuid,
@@ -527,44 +521,12 @@ const getMaxRescheduleAttempts = (bookingRecord) => {
 exports.listCustomerBookings = async (payload) => {
   const { query, customer } = payload;
   const { page, limit, status } = query;
-  const salonIdentifier = query.salon_id;
-
-  let targetSalonId = undefined;
-  if (salonIdentifier) {
-    const isNumeric = !isNaN(salonIdentifier) && Number.isInteger(Number(salonIdentifier));
-    const isUuid =
-      typeof salonIdentifier === "string" &&
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(salonIdentifier);
-
-    let salon = null;
-    if (isNumeric) {
-      salon = await salonRepository.findOne({ id: Number(salonIdentifier) });
-    } else if (isUuid) {
-      salon = await salonRepository.findOne({ uuid: salonIdentifier });
-    } else {
-      salon = await salonRepository.findOne({ slug: salonIdentifier });
-    }
-
-    if (salon) {
-      targetSalonId = salon.id;
-    } else {
-      return {
-        bookings: [],
-        pagination: {
-          total: 0,
-          page: Number(page) || 1,
-          limit: Number(limit) || 10,
-        },
-      };
-    }
-  }
 
   const { rows: bookings, count } =
     await bookingRepository.findAllCustomerBookings({
       page: page ?? 1,
       limit: limit ?? 12,
       customer_id: customer.id,
-      salon_id: targetSalonId,
       status,
     });
 
@@ -787,7 +749,6 @@ exports.createAdminBooking = async (payload) => {
       const booking = await bookingRepository.create(
         {
           customer_id: customer_id || null,
-          salon_id: salon.id,
           total_price: Math.round(total_price),
           total_duration,
           booking_type: BookingType.ENUM.SINGLE,
@@ -843,7 +804,7 @@ exports.createAdminBooking = async (payload) => {
         payment_method: payment_method || "Full Upfront",
       })
       .then((inv) => {
-        if (inv?.id) enqueueInvoiceJob(inv.id);
+        if (inv?.id) enqueueInvoiceJob({ invoiceId: inv.id, schemaName: tenantContext.getSchema() });
       })
       .catch((err) =>
         console.error(`[CreateAdminBooking] Failed to create/enqueue invoice for Booking #${createdBooking?.id}:`, err.message)
@@ -894,7 +855,7 @@ exports.updateAdminBooking = async (payload) => {
   const updatedBooking = await bookingRepository.handleManagedTransaction(
     async (transaction) => {
       const booking = await bookingRepository.findOne(
-        { uuid, salon_id: salon.id },
+        { uuid },
         [],
         {},
         { transaction, lock: transaction.LOCK.UPDATE },
@@ -1213,7 +1174,7 @@ exports.updateAdminBooking = async (payload) => {
           },
           criteria: { id: existingInvoice.id },
         });
-        enqueueInvoiceJob(existingInvoice.id).catch((err) =>
+        enqueueInvoiceJob({ invoiceId: existingInvoice.id, schemaName: tenantContext.getSchema() }).catch((err) =>
           console.error(`[UpdateAdminBooking] Failed to enqueue invoice job: ${err.message}`)
         );
       }
@@ -1224,7 +1185,7 @@ exports.updateAdminBooking = async (payload) => {
           payment_method: payload.body.payment_method || "Full Upfront",
         })
         .then((inv) => {
-          if (inv?.id) enqueueInvoiceJob(inv.id);
+          if (inv?.id) enqueueInvoiceJob({ invoiceId: inv.id, schemaName: tenantContext.getSchema() });
         })
         .catch((err) =>
           console.error(`[UpdateAdminBooking] Failed to create/enqueue invoice for Booking #${updatedBooking?.id}:`, err.message)
@@ -1406,7 +1367,7 @@ exports.rescheduleBooking = async (payload) => {
   );
 
   notificationService.sendNotification({
-    salonId: result.salon_id,
+    salonId: payload.salon?.id || null,
     bookingId: result.id,
     type: "BOOKING_RESCHEDULED",
     title: "Booking Rescheduled",
@@ -1433,7 +1394,7 @@ exports.deleteAdminBooking = async (payload) => {
   await bookingRepository.handleManagedTransaction(
     async (transaction) => {
       const booking = await bookingRepository.findOne(
-        { uuid, salon_id: salon.id },
+        { uuid },
         [],
         {},
         { transaction },
@@ -1571,7 +1532,7 @@ exports.cancelBooking = async (payload) => {
   );
 
   notificationService.sendNotification({
-    salonId: cancelledBooking.salon_id,
+    salonId: payload.salon?.id || null,
     bookingId: cancelledBooking.id,
     type: "BOOKING_CANCELLED",
     title: "Booking Cancelled",
@@ -1653,7 +1614,7 @@ exports.collectPayment = async ({ params }) => {
       },
       criteria: { id: existingInvoice.id },
     });
-    enqueueInvoiceJob(existingInvoice.id).catch((err) =>
+    enqueueInvoiceJob({ invoiceId: existingInvoice.id, schemaName: tenantContext.getSchema() }).catch((err) =>
       console.error(`[CollectPayment] Failed to enqueue invoice job: ${err.message}`)
     );
   } else {
@@ -1663,7 +1624,7 @@ exports.collectPayment = async ({ params }) => {
         { payment_status: "PAID", payment_method: booking.payment_policy === "pay_at_venue" ? "Pay At Venue" : "Full Upfront" }
       )
       .then((inv) => {
-        if (inv?.id) enqueueInvoiceJob(inv.id);
+        if (inv?.id) enqueueInvoiceJob({ invoiceId: inv.id, schemaName: tenantContext.getSchema() });
       })
       .catch((err) =>
         console.error(`[CollectPayment] Failed to create invoice: ${err.message}`)
@@ -1771,7 +1732,10 @@ exports.getBookingAvailableSlots = async (payload) => {
     throw new error.BadRequest(`Booking can only be rescheduled a maximum of ${maxAttempts} times`);
   }
 
-  const salon = booking.salon;
+  const activeSchema = tenantContext.getSchema();
+  const salon =
+    payload.salon ||
+    (activeSchema ? await salonRepository.findOne({ schema_name: activeSchema }) : null);
   if (!salon) {
     throw new error.BadRequest("Salon not found");
   }
@@ -1800,7 +1764,7 @@ exports.getBookingAvailableSlots = async (payload) => {
   ];
 
   const staffMembers = await staffRepository.findAll({
-    criteria: { id: { [Op.in]: staffIds }, salon_id: salon.id },
+    criteria: { id: { [Op.in]: staffIds } },
   });
   const staffById = staffMembers.reduce((acc, s) => {
     acc[s.id] = s;
@@ -1814,7 +1778,6 @@ exports.getBookingAvailableSlots = async (payload) => {
   );
 
   const bookingsByStaff = await bookingServiceRepository.getBookingsByStaff({
-    salon_id: salon.id,
     start_date,
     days: parsedDays,
     exclude_booking_id: booking.id,

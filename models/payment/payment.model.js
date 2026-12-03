@@ -5,6 +5,8 @@ const { PaymentStatus } = require("./payment-types");
 
 module.exports = (sequelize, DataTypes) => {
   class Payment extends Model {
+    static isTenantModel = true;
+
     static associate(models) {
       this.belongsTo(models.Booking, {
         foreignKey: "booking_id",

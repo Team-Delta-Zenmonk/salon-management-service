@@ -7,14 +7,12 @@ exports.createInventoryItem = async (payload) => {
 
   const category = await itemsCategoryRepository.findOne({
     uuid: body.category_id,
-    salon_id: salon.id,
   });
   if (!category) {
     throw new error.NotFound("Category not found");
   }
 
   const existing = await inventoryItemRepository.findOne({
-    salon_id: salon.id,
     name: body.name.trim(),
     brand: body.brand ? body.brand.trim() : null,
     variant_name: body.variant_name ? body.variant_name.trim() : null,
@@ -27,7 +25,6 @@ exports.createInventoryItem = async (payload) => {
   return await inventoryItemRepository.create({
     ...body,
     category_id: category.id,
-    salon_id: salon.id,
     current_stock: 0,
   });
 };
@@ -41,7 +38,7 @@ exports.listInventoryItems = async (payload) => {
   const category_uuid = query.category_id;
   const item_type = query.item_type;
 
-  const where = { salon_id: salon.id };
+  const where = {};
 
   if (search) {
     where[Op.or] = [{ name: { [Op.iLike]: `%${search}%` } }, { brand: { [Op.iLike]: `%${search}%` } }];
@@ -54,7 +51,6 @@ exports.listInventoryItems = async (payload) => {
   if (category_uuid) {
     const category = await itemsCategoryRepository.findOne({
       uuid: category_uuid,
-      salon_id: salon.id,
     });
     if (!category) {
       throw new error.NotFound("Category not found");
@@ -95,17 +91,15 @@ exports.updateInventoryItem = async (payload) => {
 
   const item = await inventoryItemRepository.findOne({
     uuid: params.uuid,
-    salon_id: salon.id,
   });
   if (!item) throw new error.NotFound("Inventory item not found");
 
   if (body.category_id) {
     const category = await itemsCategoryRepository.findOne({
       uuid: body.category_id,
-      salon_id: salon.id,
     });
-    body.category_id = category.id;
     if (!category) throw new error.NotFound("Category not found");
+    body.category_id = category.id;
   }
 
   await inventoryItemRepository.update({
@@ -119,7 +113,7 @@ exports.updateInventoryItem = async (payload) => {
 exports.getInventoryItem = async (payload) => {
   const { salon, params } = payload;
 
-  const item = await inventoryItemRepository.findOne({ uuid: params.uuid, salon_id: salon.id }, ["category"]);
+  const item = await inventoryItemRepository.findOne({ uuid: params.uuid }, ["category"]);
   if (!item) {
     throw new error.NotFound("Inventory item not found");
   }

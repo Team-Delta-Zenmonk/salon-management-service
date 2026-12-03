@@ -12,14 +12,13 @@ exports.sendNotification = async ({
   data,
   transaction = null,
 }) => {
-  if (!salonId || !type || !title || !message) {
-    throw new Error("sendNotification: salonId, type, title, and message are required");
+  if (!type || !title || !message) {
+    throw new Error("sendNotification: type, title, and message are required");
   }
 
   try {
     const notification = await notificationRepository.create(
       {
-        salon_id: salonId,
         booking_id: bookingId ?? null,
         type,
         title,
@@ -30,10 +29,12 @@ exports.sendNotification = async ({
     );
 
     const emit = () => {
-      socketManager.sendToSalon(salonId, {
-        event: "NOTIFICATION_RECEIVED",
-        data: notification,
-      });
+      if (salonId) {
+        socketManager.sendToSalon(salonId, {
+          event: "NOTIFICATION_RECEIVED",
+          data: notification,
+        });
+      }
     };
 
     if (transaction?.afterCommit) {
@@ -55,7 +56,17 @@ exports.listNotifications = async (payload) => {
   const limit = Math.max(1, Math.min(100, Number(query.limit) || 20));
   const offset = (page - 1) * limit;
 
-  const where = { salon_id: salon.id };
+  if (salon?.schema_status && salon.schema_status !== "success") {
+    return {
+      data: [],
+      total: 0,
+      current_page: page,
+      per_page: limit,
+      unread_notification_count: 0,
+    };
+  }
+
+  const where = {};
   if (query.is_read !== undefined) {
     where.is_read = query.is_read === "true" || query.is_read === true;
   }
@@ -68,7 +79,7 @@ exports.listNotifications = async (payload) => {
       offset,
     }),
     notificationRepository.count({
-      where: { salon_id: salon.id, is_read: false },
+      where: { is_read: false },
     }),
   ]);
 
@@ -85,7 +96,7 @@ exports.markAsRead = async (payload) => {
   const { salon, params } = payload;
   const { uuid } = params;
 
-  const updated = await notificationRepository.markAsRead(uuid, salon.id);
+  const updated = await notificationRepository.markAsRead(uuid);
   if (!updated) {
     throw new error.BadRequest("Notification not found");
   }
@@ -95,7 +106,7 @@ exports.markAsRead = async (payload) => {
 
 exports.markAllAsRead = async (payload) => {
   const { salon } = payload;
-  const updatedCount = await notificationRepository.markAllAsRead(salon.id);
+  const updatedCount = await notificationRepository.markAllAsRead();
   return { message: "All notifications marked as read", updated_count: updatedCount };
 };
 
@@ -105,7 +116,6 @@ exports.deleteNotification = async (payload) => {
 
   const deletedCount = await notificationRepository.softDelete({
     uuid,
-    salon_id: salon.id,
   });
 
   if (!deletedCount) {

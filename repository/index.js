@@ -24,4 +24,9 @@ module.exports = {
   storefrontThemeRepository: require("./storefront-theme.repository"),
   outboxMessageRepository: require("./outbox-message.repository"),
   inboxMessageRepository: require("./inbox-message.repository"),
+  salonSubscriptionRepository: require("./salon-subscription.repository"),
+  salonThemeRepository: require("./salon-theme.repository"),
+  platformInvoiceRepository: require("./platform-invoice.repository"),
+  tenantMigrationRepository: require("./tenant-migration.repository"),
+  salonMetadataRepository: require("./salon-metadata.repository"),
 };

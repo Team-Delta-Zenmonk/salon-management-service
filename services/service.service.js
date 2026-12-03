@@ -1,4 +1,4 @@
-const { error } = require("../libs");
+const { error, tenantContext } = require("../libs");
 const { Op } = require('sequelize');
 const { sequelize } = require("../config/db/db-connection");
 const { salonRepository, categoryRepository, serviceRepository, staffServiceRepository } = require("../repository");
@@ -10,7 +10,7 @@ exports.createService = async (payload) => {
     const { category_id, parent_id } = body;
 
     if (parent_id) {
-        const parent = await serviceRepository.findOne({ uuid: parent_id, salon_id: salon.id });
+        const parent = await serviceRepository.findOne({ uuid: parent_id });
 
         if (!parent) {
             throw new error.NotFound("Parent service not found");
@@ -19,16 +19,16 @@ exports.createService = async (payload) => {
         body.parent_id = parent.id;
         applySubServicePricingRules(parent, body);
 
-        return await serviceRepository.create({ ...body, salon_id: salon.id, category_id: null });
+        return await serviceRepository.create({ ...body, category_id: null });
     }
 
-    const category = await categoryRepository.findOne({ uuid: category_id, salon_id: salon.id });
+    const category = await categoryRepository.findOne({ uuid: category_id });
 
     if (!category) {
         throw new error.NotFound("Category not found");
     }
 
-    return await serviceRepository.create({ ...body, salon_id: salon.id, category_id: category.id });
+    return await serviceRepository.create({ ...body, category_id: category.id });
 }
 
 exports.listServices = async (payload) => {
@@ -40,8 +40,9 @@ exports.listServices = async (payload) => {
     const offset = (page - 1) * limit;
     const search = query?.search;
 
+    const schema = tenantContext.getSchema() || "public";
+
     let criteria = {
-      salon_id: salon.id,
       [Op.and]: [],
     };
 
@@ -56,7 +57,7 @@ exports.listServices = async (payload) => {
           {
             id: {
               [Op.in]: sequelize.literal(
-                `(SELECT parent_id FROM services WHERE parent_id IS NOT NULL AND deleted_at IS NULL AND (name ILIKE '%${sanitizedSearch}%' OR (description IS NOT NULL AND description ILIKE '%${sanitizedSearch}%')))`
+                `(SELECT parent_id FROM "${schema}"."services" WHERE parent_id IS NOT NULL AND deleted_at IS NULL AND (name ILIKE '%${sanitizedSearch}%' OR (description IS NOT NULL AND description ILIKE '%${sanitizedSearch}%')))`
               ),
             },
           },
@@ -65,7 +66,7 @@ exports.listServices = async (payload) => {
     }
 
     if (category_uuid) {
-        const category = await categoryRepository.findOne({ uuid: category_uuid, salon_id: salon.id });
+        const category = await categoryRepository.findOne({ uuid: category_uuid });
         if (!category) {
             throw new error.NotFound("Category not found");
         }
@@ -78,7 +79,7 @@ exports.listServices = async (payload) => {
             include: [
                 [
                     sequelize.literal(
-                        `(SELECT COUNT(*)::int FROM services AS child WHERE child.parent_id = "Service".id AND child.deleted_at IS NULL)`
+                        `(SELECT COUNT(*)::int FROM "${schema}"."services" AS child WHERE child.parent_id = "Service".id AND child.deleted_at IS NULL)`
                     ),
                     "sub_services_count",
                 ],
@@ -99,13 +100,11 @@ exports.listServices = async (payload) => {
 }
 
 exports.listStaff = async (payload) => {
-    const { params, query } = payload;
+    const { params, query, salon } = payload;
 
-    const salonUuid = query.salon_uuid || query.salon_id;
-    const salon = await salonRepository.findOne({ uuid: salonUuid });
     if (!salon) throw new error.NotFound("Salon not found");
 
-    const service = await serviceRepository.findOne({ uuid: params.uuid, salon_id: salon.id });
+    const service = await serviceRepository.findOne({ uuid: params.uuid });
     if (!service) throw new error.NotFound("Service not found");
 
     const shouldIncludeParent = query.include_parent !== undefined ? Boolean(query.include_parent) : false;
@@ -121,7 +120,7 @@ exports.listStaff = async (payload) => {
 exports.getService = async (payload) => {
     const { params, salon } = payload;
 
-    const service = await serviceRepository.findOne({ uuid: params.uuid, salon_id: salon.id });
+    const service = await serviceRepository.findOne({ uuid: params.uuid });
 
     if (!service) {
         throw new error.NotFound("Service not found");
@@ -133,7 +132,7 @@ exports.getService = async (payload) => {
 exports.listSubServices = async (payload) => {
     const { params, salon, query } = payload;
 
-    const service = await serviceRepository.findOne({ uuid: params.uuid, salon_id: salon.id });
+    const service = await serviceRepository.findOne({ uuid: params.uuid });
 
     if (!service) {
         throw new error.NotFound("Service not found");
@@ -156,7 +155,7 @@ exports.listSubServices = async (payload) => {
 exports.updateService = async (payload) => {
     const { params, salon, body } = payload;
 
-    const service = await serviceRepository.findOne({ uuid: params.uuid, salon_id: salon.id });
+    const service = await serviceRepository.findOne({ uuid: params.uuid });
 
     if (!service) {
         throw new error.NotFound("Service not found");
@@ -165,7 +164,7 @@ exports.updateService = async (payload) => {
     const updatePayload = { ...body };
 
     if (body.category_id) {
-        const category = await categoryRepository.findOne({ uuid: body.category_id, salon_id: salon.id, });
+        const category = await categoryRepository.findOne({ uuid: body.category_id });
 
         if (!category) {
             throw new error.NotFound("Category not found");
@@ -177,7 +176,7 @@ exports.updateService = async (payload) => {
     }
 
     if (service.parent_id) {
-        const parent = await serviceRepository.findOne({ id: service.parent_id, salon_id: salon.id });
+        const parent = await serviceRepository.findOne({ id: service.parent_id });
         if (parent) {
             applySubServicePricingRules(parent, updatePayload);
         }
@@ -186,7 +185,7 @@ exports.updateService = async (payload) => {
     return await sequelize.transaction(async (t) => {
         const response = await serviceRepository.update({
             payload: updatePayload,
-            criteria: { uuid: params.uuid, salon_id: salon.id },
+            criteria: { uuid: params.uuid },
             options: { transaction: t },
         });
 
@@ -210,7 +209,7 @@ exports.updateService = async (payload) => {
 exports.deleteService = async (payload) => {
     const { params, salon } = payload;
 
-    const service = await serviceRepository.findOne({ uuid: params.uuid, salon_id: salon.id });
+    const service = await serviceRepository.findOne({ uuid: params.uuid });
 
     if (!service) {
         throw new error.NotFound("Service not found");

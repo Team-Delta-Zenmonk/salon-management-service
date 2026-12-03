@@ -1,13 +1,11 @@
 const { Op } = require("sequelize");
 const { error } = require("../libs");
-const { categoryRepository } = require("../repository");
-const { Service } = require("../models");
+const { categoryRepository, serviceRepository } = require("../repository");
 
 exports.createCategory = async (payload) => {
   const { body, salon } = payload;
 
   const existingCategory = await categoryRepository.findOne({
-    salon_id: salon.id,
     name: { [Op.iLike]: body.name },
   });
 
@@ -18,7 +16,6 @@ exports.createCategory = async (payload) => {
   return await categoryRepository.create({
     ...body,
     name: body.name,
-    salon_id: salon.id,
   });
 };
 
@@ -29,7 +26,7 @@ exports.listCategories = async (payload) => {
   const limit = Number(query.limit) || 10;
   const search = query.search;
 
-  const where = { salon_id: salon.id };
+  const where = {};
 
   if (search) {
     where[Op.or] = [{ name: { [Op.iLike]: `%${search}%` } }, { description: { [Op.iLike]: `%${search}%` } }];
@@ -53,11 +50,10 @@ exports.listCategories = async (payload) => {
 exports.updateCategory = async (payload) => {
   const { body, salon, params } = payload;
 
-  const category = await categoryRepository.findOne({ uuid: params.uuid, salon_id: salon.id });
+  const category = await categoryRepository.findOne({ uuid: params.uuid });
   if (!category) throw new error.NotFound("Category not found");
 
     const duplicate = await categoryRepository.findOne({
-      salon_id: salon.id,
       name: { [Op.iLike]: body.name },
       uuid: { [Op.ne]: params.uuid },
     });
@@ -78,11 +74,11 @@ exports.updateCategory = async (payload) => {
 exports.deleteCategory = async (payload) => {
   const { salon, params } = payload;
 
-  const category = await categoryRepository.findOne({ uuid: params.uuid, salon_id: salon.id });
+  const category = await categoryRepository.findOne({ uuid: params.uuid });
   if (!category) throw new error.NotFound("Category not found");
 
-  const activeServicesCount = await Service.count({
-    where: { category_id: category.id, salon_id: salon.id },
+  const activeServicesCount = await serviceRepository.count({
+    where: { category_id: category.id },
   });
 
   if (activeServicesCount > 0) {
@@ -97,7 +93,7 @@ exports.deleteCategory = async (payload) => {
 exports.getCategory = async (payload) => {
   const { salon, params } = payload;
 
-  const category = await categoryRepository.findOne({ uuid: params.uuid, salon_id: salon.id });
+  const category = await categoryRepository.findOne({ uuid: params.uuid });
   if (!category) throw new error.NotFound("Category not found");
 
   return category;

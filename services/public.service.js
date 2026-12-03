@@ -1,7 +1,7 @@
-const { adminUserRepository } = require("../repository");
-const { sendMailToUser } = require("./mail.service");
+const crypto = require("crypto");
+const { adminUserRepository, outboxMessageRepository } = require("../repository");
 const { BadRequest } = require("../libs/error");
-const { buildLeadEmailHtml } = require("../templates");
+const { LEAD_EMAIL_SEND } = require("../libs/outbox-events");
 
 exports.submitLead = async (payload) => {
   const body = payload.body || {};
@@ -31,24 +31,21 @@ exports.submitLead = async (payload) => {
     recipientEmails.push(fallbackEmail);
   }
 
-  const subject = `New Lead Submission: ${name}${salonName ? ` (${salonName})` : ""}`;
-
-  const htmlContent = buildLeadEmailHtml({
-    name,
-    email,
-    phone,
-    salonName,
-    city,
-    message,
+  await outboxMessageRepository.create({
+    message_id: crypto.randomUUID(),
+    type: LEAD_EMAIL_SEND.TYPE,
+    exchange_type: LEAD_EMAIL_SEND.EXCHANGE_TYPE,
+    routing_key: LEAD_EMAIL_SEND.ROUTING_KEY,
+    body: {
+      recipients: recipientEmails,
+      name,
+      email,
+      phone,
+      salonName,
+      city,
+      message,
+    },
   });
-
-  for (const recipient of recipientEmails) {
-    try {
-      await sendMailToUser(recipient, subject, "", htmlContent);
-    } catch (error) {
-      console.error(`Failed to send lead email to ${recipient}:`, error);
-    }
-  }
 
   return {
     message: "Lead submitted successfully. Our team will get in touch shortly.",

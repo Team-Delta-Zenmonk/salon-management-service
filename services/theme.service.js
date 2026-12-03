@@ -4,8 +4,11 @@ const error = require("../libs/error");
 const {
   salonRepository,
   storefrontThemeRepository,
-  invoiceRepository,
+  platformInvoiceRepository,
+  salonThemeRepository,
+  outboxMessageRepository,
 } = require("../repository");
+const { PLATFORM_THEME_UPDATED } = require("../libs/outbox-events");
 const {
   InvoiceType,
   InvoicePaymentStatus,
@@ -26,7 +29,7 @@ exports.getThemesForSalon = async (payload) => {
     order: [["id", "ASC"]],
   });
 
-  const paidInvoices = await invoiceRepository.findAll({
+  const paidInvoices = await platformInvoiceRepository.findAll({
     criteria: {
       salon_id: currentSalon.id,
       invoice_type: InvoiceType.ENUM.THEME,
@@ -77,7 +80,7 @@ exports.createThemePaymentIntent = async (payload) => {
     throw new error.BadRequest("This theme is free and does not require purchase");
   }
 
-  const existingInvoice = await invoiceRepository.findOne({
+  const existingInvoice = await platformInvoiceRepository.findOne({
     salon_id: currentSalon.id,
     theme_id: theme.id,
     invoice_type: InvoiceType.ENUM.THEME,
@@ -147,7 +150,7 @@ exports.createThemePaymentIntent = async (payload) => {
       { idempotencyKey }
     );
 
-    await invoiceRepository.update({
+    await platformInvoiceRepository.update({
       payload: {
         payment_status: InvoicePaymentStatus.ENUM.PENDING,
         stripe_payment_intent_id: paymentIntent.id,
@@ -190,7 +193,7 @@ exports.createThemePaymentIntent = async (payload) => {
 
   const pendingInvoiceNumber = `THM-INV-${Date.now().toString().slice(-6)}-${currentSalon.id}`;
 
-  await invoiceRepository.create({
+  await platformInvoiceRepository.create({
     invoice_number: pendingInvoiceNumber,
     invoice_type: InvoiceType.ENUM.THEME,
     salon_id: currentSalon.id,
@@ -237,7 +240,7 @@ exports.validateThemeOwnership = async (salonId, themeUuid) => {
   }
 
   if (!targetTheme.is_free) {
-    let isPaid = await invoiceRepository.findOne({
+    let isPaid = await platformInvoiceRepository.findOne({
       salon_id: salonId,
       theme_id: targetTheme.id,
       invoice_type: InvoiceType.ENUM.THEME,
@@ -245,7 +248,7 @@ exports.validateThemeOwnership = async (salonId, themeUuid) => {
     });
 
     if (!isPaid) {
-      const pendingInvoice = await invoiceRepository.findOne({
+      const pendingInvoice = await platformInvoiceRepository.findOne({
         salon_id: salonId,
         theme_id: targetTheme.id,
         invoice_type: InvoiceType.ENUM.THEME,
@@ -299,6 +302,52 @@ exports.activateTheme = async (payload) => {
     criteria: { id: currentSalon.id },
   });
 
+  await salonThemeRepository.update({
+    payload: { is_active: false },
+    criteria: { salon_id: currentSalon.id },
+  });
+
+  const existingSalonTheme = await salonThemeRepository.findOne({
+    salon_id: currentSalon.id,
+    theme_id: targetTheme.id,
+  });
+  if (existingSalonTheme) {
+    await salonThemeRepository.update({
+      payload: { is_active: true },
+      criteria: { id: existingSalonTheme.id },
+    });
+  } else {
+    await salonThemeRepository.create({
+      salon_id: currentSalon.id,
+      theme_id: targetTheme.id,
+      amount: Number(targetTheme.price || 0),
+      currency: (targetTheme.currency || "INR").toUpperCase(),
+      purchased_at: new Date(),
+      is_active: true,
+    });
+  }
+
+  if (currentSalon.schema_name) {
+    outboxMessageRepository
+      .create({
+        message_id: crypto.randomUUID(),
+        type: PLATFORM_THEME_UPDATED.TYPE,
+        exchange_type: PLATFORM_THEME_UPDATED.EXCHANGE_TYPE,
+        routing_key: PLATFORM_THEME_UPDATED.ROUTING_KEY,
+        body: {
+          salonId: currentSalon.id,
+          salonUuid: currentSalon.uuid,
+          schemaName: currentSalon.schema_name,
+          data: {
+            storefront_theme_id: targetTheme.id,
+            theme_uuid: targetTheme.uuid,
+            theme_code: targetTheme.code,
+          },
+        },
+      })
+      .catch((err) => console.error("[ActivateTheme] Outbox sync error:", err.message));
+  }
+
   return {
     message: "Storefront theme updated successfully",
     theme: {
@@ -315,9 +364,9 @@ exports.activateTheme = async (payload) => {
 exports.handleThemePaymentSucceeded = async (paymentIntent) => {
   const { salon_id, salon_uuid, theme_id, theme_code } = paymentIntent.metadata || {};
 
-  await invoiceRepository.handleManagedTransaction(
+  await platformInvoiceRepository.handleManagedTransaction(
     async (transaction) => {
-      const existing = await invoiceRepository.findOne(
+      const existing = await platformInvoiceRepository.findOne(
         { stripe_payment_intent_id: paymentIntent.id, invoice_type: InvoiceType.ENUM.THEME },
         [],
         {},
@@ -338,7 +387,7 @@ exports.handleThemePaymentSucceeded = async (paymentIntent) => {
       const totalAmount = paymentIntent.amount / 100;
 
       if (existing && existing.payment_status === InvoicePaymentStatus.ENUM.PENDING) {
-        await invoiceRepository.update({
+        await platformInvoiceRepository.update({
           payload: {
             payment_status: InvoicePaymentStatus.ENUM.PAID,
             amount_paid: totalAmount,
@@ -354,7 +403,7 @@ exports.handleThemePaymentSucceeded = async (paymentIntent) => {
         });
       } else if (!existing) {
         try {
-          await invoiceRepository.create(
+          await platformInvoiceRepository.create(
             {
               invoice_number: invoiceNumber,
               invoice_type: InvoiceType.ENUM.THEME,
@@ -388,13 +437,33 @@ exports.handleThemePaymentSucceeded = async (paymentIntent) => {
         }
       }
 
+      const existingOwnership = await salonThemeRepository.findOne(
+        { salon_id: Number(salon_id), theme_id: Number(theme_id) },
+        [],
+        {},
+        { transaction },
+      );
+      if (!existingOwnership) {
+        await salonThemeRepository.create(
+          {
+            salon_id: Number(salon_id),
+            theme_id: Number(theme_id),
+            amount: totalAmount,
+            currency: (paymentIntent.currency || "INR").toUpperCase(),
+            purchased_at: new Date(),
+            is_active: false,
+          },
+          { transaction },
+        );
+      }
+
       console.log(
         `[Theme Webhook] Successfully unlocked theme ${theme_code} for salon ${salon_uuid || salon_id}. Theme is now purchased and ready to be activated by the owner.`
       );
     }
   );
 
-  const paidInvoice = await invoiceRepository.findOne({
+  const paidInvoice = await platformInvoiceRepository.findOne({
     stripe_payment_intent_id: paymentIntent.id,
     invoice_type: InvoiceType.ENUM.THEME,
   });
@@ -442,13 +511,13 @@ exports.handleThemePaymentFailed = async (paymentIntent) => {
   const failureReason =
     paymentIntent.last_payment_error?.message || "Theme payment failed";
 
-  const existing = await invoiceRepository.findOne({
+  const existing = await platformInvoiceRepository.findOne({
     stripe_payment_intent_id: paymentIntent.id,
     invoice_type: InvoiceType.ENUM.THEME,
   });
 
   if (existing) {
-    await invoiceRepository.update({
+    await platformInvoiceRepository.update({
       payload: {
         payment_status: InvoicePaymentStatus.ENUM.FAILED,
         payment_details: {

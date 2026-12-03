@@ -52,7 +52,7 @@ exports.resetPassword = async (req, res, next) => {
 
 exports.loginCustomer = async (req, res, next) => {
   try {
-    const response = await authService.loginCustomer({ body: req.body });
+    const response = await authService.loginCustomer({ body: req.body, salon: req.salon });
     res.cookie("customer_jwt", response.token, { ...COOKIE_OPTIONS, maxAge: 2 * 24 * 60 * 60 * 1000 });
     res.cookie("customer_refresh_jwt", response.refreshToken, { ...COOKIE_OPTIONS, maxAge: 30 * 24 * 60 * 60 * 1000 });
     return res.status(200).json(response);

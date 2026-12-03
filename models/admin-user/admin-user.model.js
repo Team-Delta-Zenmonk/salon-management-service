@@ -4,6 +4,7 @@ const { AdminRole } = require("./admin-user-types");
 
 module.exports = (sequelize, DataTypes) => {
   class AdminUser extends Model {
+    static isTenantModel = false;
     static associate(models) {}
   }
 

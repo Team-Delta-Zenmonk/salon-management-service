@@ -4,11 +4,9 @@ const { InventoryItemType } = require("./inventory-item-types");
 
 module.exports = (sequelize, DataTypes) => {
   class InventoryItem extends Model {
+    static isTenantModel = true;
+
     static associate(models) {
-      this.belongsTo(models.Salon, {
-        foreignKey: "salon_id",
-        as: "salon",
-      });
       this.belongsTo(models.ItemsCategory, {
         foreignKey: "category_id",
         as: "category",
@@ -32,14 +30,6 @@ module.exports = (sequelize, DataTypes) => {
         defaultValue: DataTypes.UUIDV4,
         unique: true,
         allowNull: false,
-      },
-      salon_id: {
-        type: DataTypes.INTEGER,
-        allowNull: false,
-        references: {
-          model: "salons",
-          key: "id",
-        },
       },
       category_id: {
         type: DataTypes.INTEGER,
@@ -112,7 +102,7 @@ module.exports = (sequelize, DataTypes) => {
       indexes: [
         {
           unique: true,
-          fields: ["salon_id", "name", "brand", "variant_name"],
+          fields: ["name", "brand", "variant_name"],
           name: "inventory_items_unique_constraint",
         },
       ],

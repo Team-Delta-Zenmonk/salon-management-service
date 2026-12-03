@@ -3,11 +3,9 @@ const { Model } = require("sequelize");
 
 module.exports = (sequelize, DataTypes) => {
   class InventoryTransaction extends Model {
+    static isTenantModel = true;
+
     static associate(models) {
-      this.belongsTo(models.Salon, {
-        foreignKey: "salon_id",
-        as: "salon",
-      });
       this.belongsTo(models.InventoryItem, {
         foreignKey: "item_id",
         as: "item",
@@ -27,14 +25,6 @@ module.exports = (sequelize, DataTypes) => {
         defaultValue: DataTypes.UUIDV4,
         unique: true,
         allowNull: false,
-      },
-      salon_id: {
-        type: DataTypes.INTEGER,
-        allowNull: false,
-        references: {
-          model: "salons",
-          key: "id",
-        },
       },
       item_id: {
         type: DataTypes.INTEGER,

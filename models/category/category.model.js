@@ -3,12 +3,9 @@ const { Model } = require("sequelize");
 
 module.exports = (sequelize, DataTypes) => {
   class Category extends Model {
-    static associate(models) {
-      this.belongsTo(models.Salon, {
-        foreignKey: "salon_id",
-        as: "salon",
-      });
+    static isTenantModel = true;
 
+    static associate(models) {
       this.hasMany(models.Service, {
         foreignKey: "category_id",
         as: "services",
@@ -41,22 +38,6 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.STRING,
         allowNull: true,
       },
-      salon_id: {
-        type: DataTypes.INTEGER,
-        allowNull: false,
-        references: {
-          model: "salons",
-          key: "id",
-        },
-        validate: {
-          notNull: {
-            msg: "Salon ID is required",
-          },
-          notEmpty: {
-            msg: "Salon ID is required",
-          },
-        },
-      },
       created_at: {
         type: DataTypes.DATE,
         allowNull: false,
@@ -76,8 +57,8 @@ module.exports = (sequelize, DataTypes) => {
       indexes: [
         {
           unique: true,
-          fields: ["salon_id", "name"],
-          name: "categories_salon_id_name_unique",
+          fields: ["name"],
+          name: "categories_name_unique",
         },
       ],
     },

@@ -148,3 +148,27 @@ exports.toggleSubscriptionPlanStatus = async (req, res, next) => {
   }
 };
 
+exports.getSalonMigrationError = async (req, res, next) => {
+  try {
+    const response = await adminService.getSalonMigrationError({
+      params: req.params,
+    });
+    return res.status(SUCCESS).json(response);
+  } catch (error) {
+    console.log("Error in controller getSalonMigrationError", error);
+    return next(error);
+  }
+};
+
+exports.retrySalonProvision = async (req, res, next) => {
+  try {
+    const response = await adminService.retrySalonProvision({
+      params: req.params,
+    });
+    return res.status(SUCCESS).json(response);
+  } catch (error) {
+    console.log("Error in controller retrySalonProvision", error);
+    return next(error);
+  }
+};
+

@@ -5,12 +5,9 @@ const { HolidayType } = require("../holiday/holiday-types");
 
 module.exports = (sequelize, DataTypes) => {
   class Staff extends Model {
-    static associate(models) {
-      this.belongsTo(models.Salon, {
-        foreignKey: "salon_id",
-        as: "salon",
-      });
+    static isTenantModel = true;
 
+    static associate(models) {
       this.hasMany(models.StaffService, {
         foreignKey: "staff_id",
         as: "staff_service",

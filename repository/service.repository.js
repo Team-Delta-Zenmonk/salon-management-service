@@ -7,9 +7,9 @@ class ServiceRepository extends BaseRepository {
     super(payload);
   }
 
-  async findAndCountStorefrontServices({ salonId, categoryId, search, gender, offset = 0, limit = 10 }) {
+  async findAndCountStorefrontServices({ categoryId, search, gender, offset = 0, limit = 10 }) {
+    const schema = this.getActiveSchema();
     const criteria = {
-      salon_id: salonId,
       parent_id: null,
       is_active: true,
     };
@@ -26,24 +26,24 @@ class ServiceRepository extends BaseRepository {
       criteria.name = { [Op.iLike]: `%${search.trim()}%` };
     }
 
-    return await this.model.findAndCountAll({
+    return await this.getModel().findAndCountAll({
       where: criteria,
       attributes: {
         include: [
           [
             sequelize.literal(
-              `(SELECT COUNT(*)::int FROM services AS child WHERE child.parent_id = "Service".id AND child.deleted_at IS NULL AND child.is_active = true)`
+              `(SELECT COUNT(*)::int FROM "${schema}"."services" AS child WHERE child.parent_id = "Service".id AND child.deleted_at IS NULL AND child.is_active = true)`
             ),
             "sub_services_count",
           ],
         ],
       },
-      include: [
+      include: this.scopeIncludes([
         {
           association: "category",
           attributes: ["id", "uuid", "name"],
         },
-      ],
+      ]),
       offset,
       limit,
       order: [["created_at", "DESC"]],

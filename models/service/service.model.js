@@ -4,11 +4,9 @@ const { ServiceGender, PriceType, DiscountType } = require("./service-types");
 
 module.exports = (sequelize, DataTypes) => {
   class Service extends Model {
+    static isTenantModel = true;
+
     static associate(models) {
-      this.belongsTo(models.Salon, {
-        foreignKey: "salon_id",
-        as: "salon",
-      });
       this.belongsTo(models.Category, {
         foreignKey: "category_id",
         as: "category",
@@ -66,14 +64,6 @@ module.exports = (sequelize, DataTypes) => {
       logo: {
         type: DataTypes.STRING,
         allowNull: true,
-      },
-      salon_id: {
-        type: DataTypes.INTEGER,
-        allowNull: false,
-        references: {
-          model: "salons",
-          key: "id",
-        },
       },
       category_id: {
         type: DataTypes.INTEGER,

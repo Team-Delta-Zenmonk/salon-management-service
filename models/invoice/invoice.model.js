@@ -5,23 +5,13 @@ const { InvoiceType } = require("./invoice-types");
 
 module.exports = (sequelize, DataTypes) => {
   class Invoice extends Model {
+    static isTenantModel = true;
+
     static associate(models) {
       this.belongsTo(models.Booking, {
         foreignKey: "booking_id",
         as: "booking",
       });
-
-      this.belongsTo(models.Salon, {
-        foreignKey: "salon_id",
-        as: "salon",
-      });
-
-      if (models.StorefrontTheme) {
-        this.belongsTo(models.StorefrontTheme, {
-          foreignKey: "theme_id",
-          as: "theme",
-        });
-      }
     }
   }
 
@@ -56,18 +46,6 @@ module.exports = (sequelize, DataTypes) => {
           model: "bookings",
           key: "id",
         },
-      },
-      salon_id: {
-        type: DataTypes.INTEGER,
-        allowNull: false,
-        references: {
-          model: "salons",
-          key: "id",
-        },
-      },
-      theme_id: {
-        type: DataTypes.INTEGER,
-        allowNull: true,
       },
       grand_total: {
         type: DataTypes.DECIMAL(10, 2),

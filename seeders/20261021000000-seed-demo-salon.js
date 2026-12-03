@@ -2,6 +2,7 @@
 
 const crypto = require("crypto");
 const bcrypt = require("bcrypt");
+const { provisionTenantSchema, dropTenantSchema } = require("../libs/tenant-migrator");
 
 module.exports = {
   async up(queryInterface, Sequelize) {
@@ -75,9 +76,12 @@ module.exports = {
       },
     ];
 
+    const salonUuid = crypto.randomUUID();
+    const schemaName = `tenant_${salonUuid.replace(/-/g, "").slice(0, 16)}`;
+
     await queryInterface.bulkInsert("salons", [
       {
-        uuid: crypto.randomUUID(),
+        uuid: salonUuid,
         name: "Aura Luxury",
         email: salonEmail,
         password: passwordHash,
@@ -108,6 +112,8 @@ module.exports = {
         trial_ends_at: trialEndsAt,
         business_hours: JSON.stringify(businessHours),
         allowed_payment_policies: JSON.stringify(allowedPaymentPolicies),
+        schema_name: schemaName,
+        schema_status: "success",
         created_at: now,
         updated_at: now,
       },
@@ -120,6 +126,72 @@ module.exports = {
       },
       ["id"]
     );
+
+    await provisionTenantSchema(schemaName);
+
+    await queryInterface.bulkInsert("salon_subscriptions", [
+      {
+        uuid: crypto.randomUUID(),
+        salon_id: salonId,
+        plan_name: "yearly",
+        status: "active",
+        amount: 24990,
+        currency: "INR",
+        started_at: now,
+        expires_at: oneYearLater,
+        trial_ends_at: trialEndsAt,
+        created_at: now,
+        updated_at: now,
+      },
+    ]);
+
+    await queryInterface.bulkInsert("tenant_migrations", [
+      {
+        uuid: crypto.randomUUID(),
+        salon_id: salonId,
+        schema_name: schemaName,
+        status: "success",
+        migrated_at: now,
+        created_at: now,
+        updated_at: now,
+      },
+    ]);
+
+    await queryInterface.bulkInsert({ tableName: "salon_metadata", schema: schemaName }, [
+      {
+        salon_uuid: salonUuid,
+        name: "Aura Luxury",
+        slug: salonSlug,
+        email: salonEmail,
+        phone: "9876543210",
+        address: JSON.stringify({
+          street: "Plot 42, Sector 18, Cyber Hub Road",
+          city: "Gurugram",
+          state: "Haryana",
+          pincode: "122008",
+          formatted_address: "Plot 42, Sector 18, Cyber Hub Road, Gurugram, Haryana 122008",
+        }),
+        latitude: 28.4912,
+        longitude: 77.0864,
+        map_link: "https://www.google.com/maps?q=28.4912,77.0864",
+        owner_name: "Aarav Mehta",
+        type: "unisex",
+        about: "A sanctuary for bespoke haircare revitalizing skin rituals and luxury styling",
+        is_onboarded: true,
+        is_active: true,
+        logo: salonLogo,
+        photos: JSON.stringify(salonPhotos),
+        storefront_theme_id: 1,
+        subscription_plan: "yearly",
+        subscription_status: "active",
+        subscription_expires_at: oneYearLater,
+        trial_ends_at: trialEndsAt,
+        business_hours: JSON.stringify(businessHours),
+        allowed_payment_policies: JSON.stringify(allowedPaymentPolicies),
+        created_at: now,
+        updated_at: now,
+      },
+    ]);
 
     const categoriesData = [
       {
@@ -169,10 +241,13 @@ module.exports = {
       },
     ];
 
-    await queryInterface.bulkInsert("categories", categoriesData);
+    await queryInterface.bulkInsert(
+      { tableName: "categories", schema: schemaName },
+      categoriesData.map(({ salon_id, ...rest }) => rest)
+    );
 
     const categories = await queryInterface.sequelize.query(
-      `SELECT id, name FROM "categories" WHERE salon_id = ${salonId} ORDER BY id ASC;`,
+      `SELECT id, name FROM "${schemaName}"."categories" ORDER BY id ASC;`,
       { type: Sequelize.QueryTypes.SELECT }
     );
 
@@ -264,10 +339,13 @@ module.exports = {
       },
     ];
 
-    await queryInterface.bulkInsert("services", servicesData);
+    await queryInterface.bulkInsert(
+      { tableName: "services", schema: schemaName },
+      servicesData.map(({ salon_id, ...rest }) => rest)
+    );
 
     const services = await queryInterface.sequelize.query(
-      `SELECT id, name, price, duration, price_type FROM "services" WHERE salon_id = ${salonId} ORDER BY id ASC;`,
+      `SELECT id, name, price, duration, price_type FROM "${schemaName}"."services" ORDER BY id ASC;`,
       { type: Sequelize.QueryTypes.SELECT }
     );
 
@@ -538,10 +616,13 @@ module.exports = {
       },
     ];
 
-    await queryInterface.bulkInsert("services", subServicesData);
+    await queryInterface.bulkInsert(
+      { tableName: "services", schema: schemaName },
+      subServicesData.map(({ salon_id, ...rest }) => rest)
+    );
 
     const allServices = await queryInterface.sequelize.query(
-      `SELECT id, name, price, duration, price_type FROM "services" WHERE salon_id = ${salonId};`,
+      `SELECT id, name, price, duration, price_type FROM "${schemaName}"."services";`,
       { type: Sequelize.QueryTypes.SELECT }
     );
     allServices.forEach((s) => {
@@ -673,10 +754,13 @@ module.exports = {
       },
     ];
 
-    await queryInterface.bulkInsert("staffs", staffData);
+    await queryInterface.bulkInsert(
+      { tableName: "staffs", schema: schemaName },
+      staffData.map(({ salon_id, ...rest }) => rest)
+    );
 
     const staffMembers = await queryInterface.sequelize.query(
-      `SELECT id, first_name FROM "staffs" WHERE salon_id = ${salonId} ORDER BY id ASC;`,
+      `SELECT id, first_name FROM "${schemaName}"."staffs" ORDER BY id ASC;`,
       { type: Sequelize.QueryTypes.SELECT }
     );
 
@@ -888,7 +972,7 @@ module.exports = {
       },
     ];
 
-    await queryInterface.bulkInsert("staff_services", staffServicesData);
+    await queryInterface.bulkInsert({ tableName: "staff_services", schema: schemaName }, staffServicesData);
 
     const itemCategoriesData = [
       {
@@ -921,10 +1005,13 @@ module.exports = {
       },
     ];
 
-    await queryInterface.bulkInsert("items_category", itemCategoriesData);
+    await queryInterface.bulkInsert(
+      { tableName: "items_category", schema: schemaName },
+      itemCategoriesData.map(({ salon_id, ...rest }) => rest)
+    );
 
     const itemCategories = await queryInterface.sequelize.query(
-      `SELECT id, name FROM "items_category" WHERE salon_id = ${salonId} ORDER BY id ASC;`,
+      `SELECT id, name FROM "${schemaName}"."items_category" ORDER BY id ASC;`,
       { type: Sequelize.QueryTypes.SELECT }
     );
 
@@ -1064,16 +1151,18 @@ module.exports = {
       },
     ];
 
-    await queryInterface.bulkInsert("inventory_items", inventoryItemsData);
+    await queryInterface.bulkInsert(
+      { tableName: "inventory_items", schema: schemaName },
+      inventoryItemsData.map(({ salon_id, ...rest }) => rest)
+    );
 
     const insertedItems = await queryInterface.sequelize.query(
-      `SELECT id, current_stock FROM "inventory_items" WHERE salon_id = ${salonId};`,
+      `SELECT id, current_stock FROM "${schemaName}"."inventory_items";`,
       { type: Sequelize.QueryTypes.SELECT }
     );
 
     const transactionsData = insertedItems.map((item) => ({
       uuid: crypto.randomUUID(),
-      salon_id: salonId,
       item_id: item.id,
       ordered_quantity: item.current_stock,
       received_quantity: item.current_stock,
@@ -1083,45 +1172,28 @@ module.exports = {
     }));
 
     if (transactionsData.length > 0) {
-      await queryInterface.bulkInsert("inventory_transactions", transactionsData);
+      await queryInterface.bulkInsert({ tableName: "inventory_transactions", schema: schemaName }, transactionsData);
     }
 
-    console.log(`Successfully seeded demo salon "Aura Luxury Salon & Spa" (slug: ${salonSlug}) with full categories, services, staff, and inventory.`);
+    console.log(`Successfully seeded demo salon "Aura Luxury Salon & Spa" (slug: ${salonSlug}, schema: ${schemaName}) with full categories, services, staff, and inventory.`);
   },
 
   async down(queryInterface, Sequelize) {
     const salonSlug = "glow";
-    const salon = await queryInterface.rawSelect(
-      "salons",
-      {
-        where: { slug: salonSlug },
-      },
-      ["id"]
+    const [salon] = await queryInterface.sequelize.query(
+      `SELECT id, schema_name FROM public.salons WHERE slug = :slug LIMIT 1;`,
+      { replacements: { slug: salonSlug }, type: Sequelize.QueryTypes.SELECT }
     );
 
     if (!salon) return;
 
-    await queryInterface.bulkDelete("inventory_transactions", { salon_id: salon }, {});
-    await queryInterface.bulkDelete("inventory_items", { salon_id: salon }, {});
-    await queryInterface.bulkDelete("items_category", { salon_id: salon }, {});
-    const staffRows = await queryInterface.sequelize.query(
-      `SELECT id FROM "staffs" WHERE salon_id = ${salon};`,
-      { type: Sequelize.QueryTypes.SELECT }
-    );
-    const staffIds = (staffRows || []).map((s) => s.id);
-    if (staffIds.length > 0) {
-      await queryInterface.bulkDelete(
-        "staff_services",
-        {
-          staff_id: { [Sequelize.Op.in]: staffIds },
-        },
-        {}
-      );
+    if (salon.schema_name) {
+      await dropTenantSchema(salon.schema_name);
     }
-    await queryInterface.bulkDelete("staffs", { salon_id: salon }, {});
-    await queryInterface.bulkDelete("services", { salon_id: salon }, {});
-    await queryInterface.bulkDelete("categories", { salon_id: salon }, {});
-    await queryInterface.bulkDelete("salons", { id: salon }, {});
+
+    await queryInterface.bulkDelete("tenant_migrations", { salon_id: salon.id }, {});
+    await queryInterface.bulkDelete("salon_subscriptions", { salon_id: salon.id }, {});
+    await queryInterface.bulkDelete("salons", { id: salon.id }, {});
 
     console.log(`Successfully removed demo salon "${salonSlug}".`);
   },

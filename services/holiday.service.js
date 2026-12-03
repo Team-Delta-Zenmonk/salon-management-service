@@ -11,7 +11,7 @@ exports.createHoliday = async (payload) => {
     return holidayRepository.create({ ...body, parent_id: salon.id });
   }
 
-  const staff = await staffRepository.findOne({ uuid: parent_id, salon_id: salon.id });
+  const staff = await staffRepository.findOne({ uuid: parent_id });
 
   if (!staff) {
     throw new error.NotFound("Staff not found");
@@ -68,7 +68,7 @@ exports.listHolidays = async (payload) => {
     criteria.holiday_type = holiday_type;
     criteria.parent_id = salon.id;
   } else {
-    const staff = await staffRepository.findOne({ uuid: parent_id, salon_id: salon.id });
+    const staff = await staffRepository.findOne({ uuid: parent_id });
 
     if (!staff) {
       throw new error.NotFound("Staff not found");

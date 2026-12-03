@@ -198,28 +198,15 @@ exports.createCart = async (payload) => {
 
     let existingServiceIds = new Set();
     if (cart) {
-      if (cart.salon_id !== salon.id) {
-        await cartItemRepository.softDelete({ cart_id: cart.id }, { transaction });
-        await cartRepository.softDelete({ id: cart.id }, { transaction });
-        cart = await cartRepository.create(
-          {
-            customer_id: user.id,
-            salon_id: salon.id,
-          },
-          { transaction },
-        );
-      } else {
-        const existingCartItems = await cartItemRepository.findAll({
-          criteria: { cart_id: cart.id, deleted_at: null },
-          transaction,
-        });
-        existingServiceIds = new Set(existingCartItems.map((ci) => ci.service_id));
-      }
+      const existingCartItems = await cartItemRepository.findAll({
+        criteria: { cart_id: cart.id, deleted_at: null },
+        transaction,
+      });
+      existingServiceIds = new Set(existingCartItems.map((ci) => ci.service_id));
     } else {
       cart = await cartRepository.create(
         {
           customer_id: user.id,
-          salon_id: salon.id,
         },
         { transaction },
       );

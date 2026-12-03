@@ -1,13 +1,17 @@
 const crypto = require("crypto");
 const { error } = require("../libs");
-const { salonRepository, salonOnboardingRepository, outboxMessageRepository } = require("../repository");
-const { ONBOARDING_OTP_SEND } = require("../libs/outbox-events");
+const {
+  salonRepository,
+  salonOnboardingRepository,
+  salonSubscriptionRepository,
+  outboxMessageRepository,
+} = require("../repository");
+const { ONBOARDING_OTP_SEND, TENANT_PROVISION } = require("../libs/outbox-events");
 const mailService = require("./mail.service");
 const { hashPassword } = require("../libs/hash");
 const { generateOtp, now, addMinutes } = require("../libs/otp");
 const jwt = require("jsonwebtoken");
-const { buildOtpVerificationEmailHtml, buildSalonLiveEmailHtml } = require("../templates");
-const notificationService = require("./notification.service");
+const { buildOtpVerificationEmailHtml } = require("../templates");
 
 const OTP_TTL_MINUTES = parseInt(process.env.OTP_TTL_MINUTES || "5");
 const OTP_LENGTH = parseInt(process.env.OTP_LENGTH || "6");
@@ -91,45 +95,64 @@ exports.verifyOnboarding = async (payload) => {
 
     if (new Date(record.otp_expires_at) < nowTime) throw new error.BadRequest("OTP expired. Request resend.");
 
+    const salonUuid = crypto.randomUUID();
+    const schemaName = `tenant_${salonUuid.replace(/-/g, "").slice(0, 16)}`;
+
     const salon = await salonRepository.create(
       {
+        uuid: salonUuid,
         email: record.email,
         name: record.name,
         password: record.password,
+        schema_name: schemaName,
+        schema_status: "pending",
+      },
+      { transaction },
+    );
+
+    await salonSubscriptionRepository.create(
+      {
+        salon_id: salon.id,
+        plan_name: "trial",
+        status: "trial",
+        amount: 0,
+        currency: "INR",
+        started_at: nowTime,
+        trial_ends_at: salon.trial_ends_at || new Date(nowTime.getTime() + 14 * 24 * 60 * 60 * 1000),
       },
       { transaction },
     );
 
     await salonOnboardingRepository.softDelete({ email }, { transaction });
 
-    const liveHtml = buildSalonLiveEmailHtml({
-      ownerName: record.name || "Salon Owner",
-      salonName: record.name || "Your Salon",
-      dashboardUrl: `${process.env.FRONTEND_URL}/owner/dashboard`,
-      email,
-    });
-
-    await mailService.sendMailToUser(
-      email,
-      `Welcome to ${process.env.BRAND_NAME} — Your Account is Ready!`,
-      "Your account is ready. You can login now.",
-      liveHtml
+    await outboxMessageRepository.create(
+      {
+        message_id: crypto.randomUUID(),
+        type: TENANT_PROVISION.TYPE,
+        exchange_type: TENANT_PROVISION.EXCHANGE_TYPE,
+        routing_key: TENANT_PROVISION.ROUTING_KEY,
+        body: {
+          salonId: salon.id,
+          salonUuid: salon.uuid,
+          schemaName,
+        },
+      },
+      { transaction },
     );
 
-    const token = jwt.sign({ email: salon.email, uuid: salon.uuid }, process.env.JWT_SECRET, { expiresIn: "2d" });
+    const token = jwt.sign(
+      {
+        email: salon.email,
+        uuid: salon.uuid,
+        salon_uuid: salon.uuid,
+        schema_name: schemaName,
+      },
+      process.env.JWT_SECRET,
+      { expiresIn: "2d" },
+    );
+
     return { token, salon };
   });
-
-  notificationService.sendNotification({
-    salonId: result.salon.id,
-    type: "SALON_ONBOARDED",
-    title: "Welcome!",
-    message: "Your salon account has been successfully registered. Start setting up your services, staff, and accept bookings!",
-    data: {
-      salon_uuid: result.salon.uuid,
-      email: result.salon.email,
-    },
-  }).catch((err) => console.error("[VerifyOnboarding] Notification error:", err.message));
 
   return result;
 };

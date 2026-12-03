@@ -3,14 +3,12 @@ const { Model } = require("sequelize");
 
 module.exports = (sequelize, DataTypes) => {
   class Cart extends Model {
+    static isTenantModel = true;
+
     static associate(models) {
       this.belongsTo(models.Customer, {
         foreignKey: "customer_id",
         as: "customer",
-      });
-      this.belongsTo(models.Salon, {
-        foreignKey: "salon_id",
-        as: "salon",
       });
       this.hasMany(models.CartItem, {
         foreignKey: "cart_id",
@@ -38,14 +36,6 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
         references: {
           model: "customers",
-          key: "id",
-        },
-      },
-      salon_id: {
-        type: DataTypes.INTEGER,
-        allowNull: false,
-        references: {
-          model: "salons",
           key: "id",
         },
       },

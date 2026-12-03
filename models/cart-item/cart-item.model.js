@@ -3,6 +3,8 @@ const { Model } = require("sequelize");
 
 module.exports = (sequelize, DataTypes) => {
   class CartItem extends Model {
+    static isTenantModel = true;
+
     static associate(models) {
       this.belongsTo(models.Cart, {
         foreignKey: "cart_id",
