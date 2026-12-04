@@ -293,20 +293,20 @@ exports.getInvoiceUrl = async ({ invoiceId }) => {
     ? { id: Number(invoiceId) }
     : { invoice_number: invoiceId };
 
-  let invoice = await invoiceRepository.findOne(criteria);
+  let invoice = await platformInvoiceRepository.findOne(criteria);
 
-  if (!invoice) {
-    invoice = await platformInvoiceRepository.findOne(criteria);
-  }
+  if (!invoice && tenantContext.getSchema()) {
+    invoice = await invoiceRepository.findOne(criteria);
 
-  if (!invoice && isNumeric) {
-    invoice = await invoiceRepository.findOne({ booking_id: Number(invoiceId) });
-  }
+    if (!invoice && isNumeric) {
+      invoice = await invoiceRepository.findOne({ booking_id: Number(invoiceId) });
+    }
 
-  if (!invoice && isUuid) {
-    const booking = await bookingRepository.findOne({ uuid: invoiceId });
-    if (booking) {
-      invoice = await invoiceRepository.findOne({ booking_id: booking.id });
+    if (!invoice && isUuid) {
+      const booking = await bookingRepository.findOne({ uuid: invoiceId });
+      if (booking) {
+        invoice = await invoiceRepository.findOne({ booking_id: booking.id });
+      }
     }
   }
 

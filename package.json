@@ -11,7 +11,7 @@
     "migrate:public": "npx sequelize-cli db:migrate",
     "migrate:tenants": "node scripts/migrate-tenants.js",
     "undo": "npx sequelize-cli db:migrate:undo",
-    "undo:all": "seed:undo:all && npx sequelize-cli db:migrate:undo:all",
+    "undo:all": "npm run seed:undo:all && npx sequelize-cli db:migrate:undo:all",
     "seed": "npx sequelize-cli db:seed:all",
     "seed:undo": "npx sequelize-cli db:seed:undo",
     "seed:undo:all": "npx sequelize-cli db:seed:undo:all",
