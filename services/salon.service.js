@@ -3,7 +3,6 @@ const { error, tenantContext } = require("../libs");
 const stripe = require("../config/stripe");
 const {
   DayOfWeek,
-  SubscriptionPlan,
   SubscriptionStatus,
 } = require("../models/salon/salon-types");
 const {
@@ -17,7 +16,7 @@ const notificationService = require("./notification.service");
 const { enqueueInvoiceJob } = require("../jobs/invoice.worker");
 const {
   salonRepository,
-  cartRepository,
+  serviceRepository,
   holidayRepository,
   staffRepository,
   staffServiceRepository,
@@ -42,7 +41,6 @@ const {
   formatMinutesToHours,
 } = require("../utils/business-hours.util");
 const themeService = require("./theme.service");
-const { syncCartState } = require("./cart.service");
 const { calculateEndOfDayExpiry } = require("../utils/subscription-date.util");
 
 exports.updateSalon = async (payload) => {
@@ -241,30 +239,94 @@ exports.updateSalon = async (payload) => {
 };
 
 exports.getAvailableSlots = async (payload) => {
-  const { cart_id, start_date, days } = payload.query;
+  const { items, start_date, days } = payload.query;
 
-  let cart = await cartRepository.findOne({ uuid: cart_id, deleted_at: null });
-  if (!cart) throw new error.BadRequest("Cart not found");
-
-  await syncCartState(cart);
-
-  cart = await cartRepository.getCartById(cart.id);
-  if (!cart) throw new error.BadRequest("Cart not found");
-
-  cart = typeof cart.toJSON === "function" ? cart.toJSON() : cart;
   const activeSchema = tenantContext.getSchema();
   const salon =
     payload.salon ||
     (activeSchema ? await salonRepository.findOne({ schema_name: activeSchema }) : null);
   if (!salon) throw new error.BadRequest("Salon not found");
 
-  const cartItems = cart.cart_items.sort((a, b) => a.sequence - b.sequence);
+  let parsedItems = items;
+  if (typeof parsedItems === "string") {
+    try {
+      parsedItems = JSON.parse(parsedItems);
+    } catch {
+      parsedItems = [];
+    }
+  }
+  if (!Array.isArray(parsedItems) || parsedItems.length === 0) {
+    throw new error.BadRequest("At least one service item is required");
+  }
+
+  const serviceUuids = Array.from(
+    new Set(parsedItems.map((i) => String(i?.service_uuid || "").trim()).filter(Boolean)),
+  );
+  if (serviceUuids.length === 0) {
+    throw new error.BadRequest("At least one service_uuid is required");
+  }
+
+  const nonEmptyStaffUuids = Array.from(
+    new Set(parsedItems.map((i) => String(i?.staff_uuid || "").trim()).filter(Boolean)),
+  );
+
+  const services = await serviceRepository.findAll({
+    criteria: { uuid: { [Op.in]: serviceUuids }, is_active: true },
+  });
+  const serviceByUuid = new Map(services.map((s) => [s.uuid, s]));
+
+  const staffMembers =
+    nonEmptyStaffUuids.length > 0
+      ? await staffRepository.findAll({ criteria: { uuid: { [Op.in]: nonEmptyStaffUuids } } })
+      : [];
+  const staffByUuid = new Map(staffMembers.map((s) => [s.uuid, s]));
+
+  const serviceIdsForOverrides = Array.from(
+    new Set(
+      services.flatMap((s) => (s.parent_id ? [s.id, s.parent_id] : [s.id])),
+    ),
+  );
+  const staffIdsForOverrides = staffMembers.map((s) => s.id);
+  const staffServiceOverrides =
+    staffIdsForOverrides.length > 0 && serviceIdsForOverrides.length > 0
+      ? await staffServiceRepository.findAll({
+          criteria: {
+            staff_id: { [Op.in]: staffIdsForOverrides },
+            service_id: { [Op.in]: serviceIdsForOverrides },
+          },
+        })
+      : [];
+
+  const cartItems = parsedItems.map((item) => {
+    const sUuid = String(item?.service_uuid || "").trim();
+    const svc = serviceByUuid.get(sUuid);
+    if (!svc) {
+      throw new error.BadRequest("Service not found or inactive");
+    }
+    const stUuid = String(item?.staff_uuid || "").trim() || null;
+    const st = stUuid ? staffByUuid.get(stUuid) : null;
+    let duration = Number(svc.duration || 0);
+
+    if (st) {
+      const override =
+        staffServiceOverrides.find((ss) => ss.staff_id === st.id && ss.service_id === svc.id) ||
+        (svc.parent_id
+          ? staffServiceOverrides.find((ss) => ss.staff_id === st.id && ss.service_id === svc.parent_id)
+          : null);
+      if (override?.duration) {
+        duration = Number(override.duration);
+      }
+    }
+
+    return {
+      service_id: svc.id,
+      staff_id: st ? st.id : null,
+      duration,
+      service: svc,
+    };
+  });
 
   const totalDuration = cartItems.reduce((acc, i) => acc + i.duration, 0);
-
-  if (totalDuration !== cart.total_duration) {
-    throw new error.BadRequest("Cart total duration mismatch");
-  }
 
   const maxOperatingMinutes = getMaxDailyOperatingMinutes(salon.business_hours);
   if (maxOperatingMinutes > 0 && totalDuration > maxOperatingMinutes) {

@@ -19,6 +19,7 @@ const socketManager = require("./libs/socket.manager");
 
 const app = express();
 
+app.set("query parser", "extended");
 app.use(cookieParser());
 
 const rawClientUrls = process.env.CLIENT_URL ? process.env.CLIENT_URL.split(",") : [];

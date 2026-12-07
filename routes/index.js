@@ -12,7 +12,7 @@ router.use("/auth", require("./auth.router"));
 router.use("/salon-onboardings", require("./salon-onboarding.router"));
 router.use("/salons/services", require("./service.router"));
 router.use("/salons/categories", salonOperationalGate, require("./category.router"));
-router.use("/salons/staffs", salonOperationalGate, require("./staff.router"));
+router.use("/salons/staffs", require("./staff.router"));
 router.use("/salons/staff-services", salonOperationalGate, require("./staff-service.router"));
 router.use("/salons/holidays", salonOperationalGate, require("./holiday.router"));
 router.use("/salons/upload-images", require("./upload.router"));
