@@ -1,4 +1,5 @@
 const { z } = require("zod");
+const { isValidInternationalPhone } = require("../../utils/phone.util");
 const {
   discountDetailsObject,
 } = require("./create-subscription-invoice.schema");
@@ -15,7 +16,12 @@ exports.onboardSalonSchema = z.object({
     password: z
       .string({ required_error: "Password is required" })
       .min(6, { message: "Password must be at least 6 characters" }),
-    phone: z.string().trim().optional().nullable(),
+    phone: z
+      .string()
+      .trim()
+      .refine((val) => !val || isValidInternationalPhone(val), "Invalid international phone number")
+      .optional()
+      .nullable(),
     slug: z.string().trim().optional().nullable(),
     trial_days: z.number().min(0).optional().nullable(),
     subscription_plan: z.string().optional().nullable(),

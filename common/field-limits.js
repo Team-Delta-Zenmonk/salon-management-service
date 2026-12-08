@@ -1,7 +1,7 @@
 const FIELD_LIMITS = {
   NAME: 255,
   EMAIL: 254,
-  PHONE: 10,
+  PHONE: 20,
   TITLE: 100,
   ADDRESS: 255,
   CITY_STATE: 100,

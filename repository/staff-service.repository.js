@@ -13,7 +13,7 @@ class StaffServiceRepository extends BaseRepository {
   async findStaffForServiceWithParentFallback({ service, shouldIncludeParent = false, page = 1, limit = 10 }) {
     const schema = this.getActiveSchema() || "public";
     const pageNum = Number(page) > 0 ? Number(page) : 1;
-    const limitNum = Number(limit) > 0 ? Math.min(Number(limit), 100) : 10;
+    const limitNum = Number(limit) > 0 ? Number(limit) : 10;
     const offset = (pageNum - 1) * limitNum;
 
     const replacements = { serviceId: service.id, limit: limitNum, offset };

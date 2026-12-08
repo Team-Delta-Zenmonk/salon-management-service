@@ -38,18 +38,27 @@ module.exports = (sequelize, DataTypes) => {
       },
       email: {
         type: DataTypes.STRING,
-        allowNull: false,
+        allowNull: true,
       },
       gender: {
         type: DataTypes.STRING,
         allowNull: true,
       },
       phone_number: {
-        type: DataTypes.STRING,
-        allowNull: true,
+        type: DataTypes.STRING(20),
+        allowNull: false,
       },
       profile_image: {
         type: DataTypes.STRING,
+        allowNull: true,
+      },
+      is_verified: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: true,
+      },
+      verified_at: {
+        type: DataTypes.DATE,
         allowNull: true,
       },
       created_at: {

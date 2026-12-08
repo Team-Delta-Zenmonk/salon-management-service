@@ -1,12 +1,19 @@
 const { default: z } = require("zod");
 const { PaymentPolicy } = require("../../models/salon/salon-types");
+const { isValidInternationalPhone } = require("../../utils/phone.util");
 
 exports.updateAdminBookingSchema = z.object({
   body: z.object({
     admin_booking: z
       .object({
         name: z.string().optional(),
-        phone: z.string().nullable().optional().or(z.literal("")),
+        phone: z
+          .string()
+          .trim()
+          .refine((val) => !val || isValidInternationalPhone(val), "Invalid international phone number")
+          .nullable()
+          .optional()
+          .or(z.literal("")),
       })
       .optional(),
     customer_id: z.number().optional().nullable(),

@@ -52,8 +52,8 @@ exports.sendNotification = async ({
 
 exports.listNotifications = async (payload) => {
   const { salon, query } = payload;
-  const page = Math.max(1, Number(query.page) || 1);
-  const limit = Math.max(1, Math.min(100, Number(query.limit) || 20));
+  const page = Number(query.page) || 1;
+  const limit = Number(query.limit) || 20;
   const offset = (page - 1) * limit;
 
   if (salon?.schema_status && salon.schema_status !== "success") {

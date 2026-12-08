@@ -80,7 +80,7 @@ exports.getStorefrontServices = async (payload) => {
   const categories = await categoryRepository.findAll({});
 
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
-  const limitNum = Math.max(1, Math.min(50, parseInt(limit, 10) || 10));
+  const limitNum = Math.max(1, parseInt(limit, 10) || 10);
   const offset = (pageNum - 1) * limitNum;
 
   const { rows: services, count: total } = await serviceRepository.findAndCountStorefrontServices({
@@ -117,7 +117,7 @@ exports.getStorefrontStaff = async (payload) => {
   }
 
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
-  const limitNum = Math.max(1, Math.min(50, parseInt(limit, 10) || 10));
+  const limitNum = Math.max(1, parseInt(limit, 10) || 10);
   const offset = (pageNum - 1) * limitNum;
 
   const { rows: staffList, count: total } = await staffRepository.findAndCountStorefrontStaff({
@@ -189,7 +189,7 @@ exports.getStorefrontSubServices = async (payload) => {
   }
 
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
-  const limitNum = Math.max(1, Math.min(50, parseInt(limit, 10) || 10));
+  const limitNum = Math.max(1, parseInt(limit, 10) || 10);
   const offset = (pageNum - 1) * limitNum;
 
   const { rows: subServices, count: total } = await serviceRepository.findAndCountAll({

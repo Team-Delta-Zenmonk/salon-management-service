@@ -7,6 +7,7 @@ const mailService = require("./mail.service");
 const { buildForgotPasswordEmailHtml, buildResetPasswordEmailHtml } = require("../templates");
 const { hashPassword, comparePassword } = require("../libs/hash");
 const admin = require("../config/firebase");
+const { normalizePhoneNumber } = require("../utils/phone.util");
 const tenantContext = require("../libs/tenant-context");
 
 exports.loginSalon = async (payload) => {
@@ -84,30 +85,51 @@ exports.refreshSalonToken = async (refreshToken) => {
 };
 
 exports.loginCustomer = async (payload) => {
-  const { token, salon_uuid } = payload.body;
+  const { token, salon_uuid, name: bodyName, email: bodyEmail } = payload.body;
   const schemaName = tenantContext.getSchema();
   if (!schemaName) {
     throw new error.BadRequest("Tenant context is required for customer login");
   }
 
   const decodedToken = await admin.auth().verifyIdToken(token);
-  const { email, uid, name, picture, phone_number } = decodedToken;
+  const { email, name, picture, phone_number } = decodedToken;
+  const normalizedPhone = phone_number ? normalizePhoneNumber(phone_number) : null;
 
-  let customer = await customerRepository.findOne({ email });
+  if (!normalizedPhone) {
+    throw new error.BadRequest("Verified phone number is required");
+  }
+
+  let customer = await customerRepository.findOne({ phone_number: normalizedPhone });
 
   if (!customer) {
     customer = await customerRepository.create({
-      email,
-      name: name,
-      phone_number: phone_number || null,
+      email: email || bodyEmail || null,
+      name: bodyName?.trim() || name || "Guest",
+      phone_number: normalizedPhone,
       profile_image: picture || null,
+      is_verified: true,
+      verified_at: new Date(),
     });
+  } else if (!customer.is_verified || !customer.verified_at) {
+    const verificationUpdates = {
+      is_verified: true,
+      verified_at: customer.verified_at || new Date(),
+    };
+    if (bodyName?.trim() && (!customer.name || customer.name === "Guest")) {
+      verificationUpdates.name = bodyName.trim();
+    }
+    await customerRepository.update({
+      payload: verificationUpdates,
+      criteria: { id: customer.id },
+    });
+    customer = await customerRepository.findOne({ id: customer.id });
   }
 
   const resolvedSalonUuid = payload.salon?.uuid || salon_uuid || null;
   const jwtToken = jwt.sign(
     {
-      email: customer.email,
+      email: customer.email || null,
+      phone_number: customer.phone_number || null,
       uuid: customer.uuid,
       salon_uuid: resolvedSalonUuid,
       schema_name: schemaName,
@@ -119,7 +141,8 @@ exports.loginCustomer = async (payload) => {
   );
   const refreshToken = jwt.sign(
     {
-      email: customer.email,
+      email: customer.email || null,
+      phone_number: customer.phone_number || null,
       uuid: customer.uuid,
       salon_uuid: resolvedSalonUuid,
       schema_name: schemaName,
@@ -157,7 +180,8 @@ exports.refreshCustomerToken = async (refreshToken) => {
     }
     const jwtToken = jwt.sign(
       {
-        email: customer.email,
+        email: customer.email || null,
+        phone_number: customer.phone_number || null,
         uuid: customer.uuid,
         salon_uuid: decoded.salon_uuid || null,
         schema_name: decoded.schema_name,

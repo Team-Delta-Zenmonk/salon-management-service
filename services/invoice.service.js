@@ -199,7 +199,7 @@ exports.getInvoices = async ({ salon, query = {} }) => {
 
   const type = (query.type || "ALL").toUpperCase();
   const page = Math.max(1, parseInt(query.page) || 1);
-  const limit = Math.min(100, Math.max(1, parseInt(query.limit) || 10));
+  const limit = Math.max(1, parseInt(query.limit) || 10);
   const offset = (page - 1) * limit;
 
   let result;

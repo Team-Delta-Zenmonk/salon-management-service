@@ -139,7 +139,8 @@ exports.authCustomerMiddleware = async (req, res, next) => {
           res,
           decoded,
           {
-            email: customer.email,
+            email: customer.email || null,
+            phone_number: customer.phone_number || null,
             uuid: customer.uuid,
             salon_uuid: decoded.salon_uuid || null,
             schema_name: schemaName,

@@ -101,7 +101,7 @@ class BookingRepository extends BaseRepository {
       include: this.scopeIncludes([
         {
           association: "customer",
-          attributes: ["name", "email", "phone_number"],
+          attributes: ["name", "email", "phone_number", "is_verified"],
         },
         {
           association: "booking_services",
@@ -185,7 +185,7 @@ class BookingRepository extends BaseRepository {
     const include = [
       {
         association: "customer",
-        attributes: ["id", "uuid", "name", "email", "phone_number"],
+        attributes: ["id", "uuid", "name", "email", "phone_number", "is_verified"],
       },
       {
         association: "payments",

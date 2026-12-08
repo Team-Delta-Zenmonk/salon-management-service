@@ -36,7 +36,7 @@ exports.listServices = async (payload) => {
     const { category_uuid } = query || {};
 
     const page = Number(query?.page) > 0 ? Number(query.page) : 1;
-    const limit = Number(query?.limit) > 0 ? Math.min(Number(query.limit), 100) : 10;
+    const limit = Number(query?.limit) > 0 ? Number(query.limit) : 10;
     const offset = (page - 1) * limit;
     const search = query?.search;
 
@@ -139,7 +139,7 @@ exports.listSubServices = async (payload) => {
     }
 
     const page = Number(query?.page) > 0 ? Number(query.page) : 1;
-    const limit = Number(query?.limit) > 0 ? Math.min(Number(query.limit), 100) : 10;
+    const limit = Number(query?.limit) > 0 ? Number(query.limit) : 10;
     const offset = (page - 1) * limit;
 
     const options = {

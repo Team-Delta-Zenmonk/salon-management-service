@@ -125,7 +125,7 @@ exports.listSalons = async (payload) => {
     exclude_schema_status,
     search,
   } = payload.query || {};
-  const safeLimit = Math.min(10, Math.max(1, Number(limit) || 10));
+  const safeLimit = Number(limit) || 10;
   const offset = (Number(page) - 1) * safeLimit;
 
   const where = {};

@@ -1,6 +1,7 @@
 const { z } = require("zod");
 const { SalonType, PaymentPolicy, SubscriptionPlan } = require("../../models/salon/salon-types");
 const { FIELD_LIMITS } = require("../../common/field-limits");
+const { isValidInternationalPhone } = require("../../utils/phone.util");
 
 const businessDaySchema = z
   .object({
@@ -41,7 +42,12 @@ exports.updateSalonSchema = z.object({
   body: z.object({
     name: z.string().min(1, "Name is required").max(FIELD_LIMITS.NAME, `Name cannot exceed ${FIELD_LIMITS.NAME} characters`).optional(),
     email: z.email("Invalid email").min(1, "Email is required").max(FIELD_LIMITS.EMAIL, `Email cannot exceed ${FIELD_LIMITS.EMAIL} characters`).optional(),
-    phone: z.string().max(FIELD_LIMITS.PHONE, `Phone cannot exceed ${FIELD_LIMITS.PHONE} digits`).optional(),
+    phone: z
+      .string()
+      .trim()
+      .max(FIELD_LIMITS.PHONE, `Phone cannot exceed ${FIELD_LIMITS.PHONE} characters`)
+      .refine((val) => !val || isValidInternationalPhone(val), "Invalid international phone number")
+      .optional(),
     about: z.string().max(FIELD_LIMITS.DESCRIPTION, `About cannot exceed ${FIELD_LIMITS.DESCRIPTION} characters`).optional(),
     latitude: z.union([z.string(), z.number()]).nullable().optional(),
     longitude: z.union([z.string(), z.number()]).nullable().optional(),

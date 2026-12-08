@@ -14,7 +14,9 @@ const {
   staffRepository,
   holidayRepository,
   paymentRepository,
+  customerRepository,
 } = require("../repository");
+const { normalizePhoneNumber } = require("../utils/phone.util");
 const {
   acquireTransactionAdvisoryLock,
 } = require("../utils/advisory-lock.util");
@@ -441,7 +443,7 @@ exports.createBooking = async (payload) => {
 exports.listBookings = async (payload) => {
   const { query, salon } = payload;
   const page = Number(query.page) || 1;
-  const limit = Math.min(10, Number(query.limit) || 10);
+  const limit = Number(query.limit) > 0 ? Number(query.limit) : 10;
   const {
     filter,
     view,
@@ -740,15 +742,54 @@ exports.createAdminBooking = async (payload) => {
         transaction,
       });
 
+    const rawPhone =
+      payload.body.customer_phone ||
+      admin_booking?.customer_phone ||
+      admin_booking?.phone;
+    if (!rawPhone || !String(rawPhone).trim()) {
+      throw new error.BadRequest("Customer mobile number is required");
+    }
+    const normalizedPhone = normalizePhoneNumber(String(rawPhone));
+
+    let resolvedCustomer = await customerRepository.findOne(
+      { phone_number: normalizedPhone },
+      null,
+      { transaction }
+    );
+
+    if (!resolvedCustomer) {
+      resolvedCustomer = await customerRepository.create(
+        {
+          name:
+            payload.body.customer_name?.trim() ||
+            admin_booking?.name?.trim() ||
+            admin_booking?.customer_name?.trim() ||
+            "Guest",
+          phone_number: normalizedPhone,
+          email: null,
+          is_verified: false,
+          verified_at: null,
+        },
+        { transaction }
+      );
+    }
+
     const adminBookingData = {
       ...(admin_booking || {}),
-      customer_name: payload.body.customer_name || admin_booking?.customer_name,
-      customer_phone: payload.body.customer_phone || admin_booking?.customer_phone,
+      phone: normalizedPhone,
+      name: resolvedCustomer.name,
+      customer_name: resolvedCustomer.name,
+      customer_phone: normalizedPhone,
+      created_by_admin: {
+        id: salon.id,
+        uuid: salon.uuid,
+        name: salon.name,
+      },
     };
 
       const booking = await bookingRepository.create(
         {
-          customer_id: customer_id || null,
+          customer_id: resolvedCustomer.id,
           total_price: Math.round(total_price),
           total_duration,
           booking_type: BookingType.ENUM.SINGLE,

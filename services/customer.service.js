@@ -2,6 +2,7 @@ const { error } = require("../libs");
 const { customerRepository, cartRepository } = require("../repository");
 const cartService = require("./cart.service");
 const uploadService = require("./upload.service");
+const { normalizePhoneNumber } = require("../utils/phone.util");
 
 exports.getCustomerCart = async ({ customerUuid, query = {} }) => {
   const customer = await customerRepository.findOne({ uuid: customerUuid });
@@ -67,4 +68,38 @@ exports.generateCustomerPresignedUrl = async ({ customer, files }) => {
   }));
 
   return await uploadService.generatePresignedUrls({ files: preparedFiles });
+};
+
+exports.lookupCustomerByPhone = async ({ query }) => {
+  const normalizedPhone = normalizePhoneNumber(query.phone);
+  const customer = await customerRepository.findOne({ phone_number: normalizedPhone });
+
+  if (!customer) {
+    return {
+      exists: false,
+      customer: null,
+    };
+  }
+
+  return {
+    exists: true,
+    customer: {
+      id: customer.id,
+      uuid: customer.uuid,
+      name: customer.name,
+      phone_number: customer.phone_number,
+      email: customer.email || null,
+      is_verified: Boolean(customer.is_verified),
+    },
+  };
+};
+
+exports.listSalonCustomers = async ({ query = {} }) => {
+  return await customerRepository.findCustomersWithBookings({
+    page: query.page,
+    limit: query.limit,
+    search: query.search,
+    is_verified: query.is_verified,
+    sort_by: query.sort_by,
+  });
 };

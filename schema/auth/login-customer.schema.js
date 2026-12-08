@@ -8,6 +8,9 @@ const loginCustomerSchema = z.object({
         invalid_type_error: "Token must be a string",
       })
       .min(1, "Token cannot be empty"),
+    name: z.string().trim().max(255).optional(),
+    email: z.string().trim().email("Invalid email").optional(),
+    salon_uuid: z.string().optional(),
   }),
 });
 

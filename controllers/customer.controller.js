@@ -40,3 +40,27 @@ exports.generateCustomerPresignedUrl = async (req, res, next) => {
     return next(error);
   }
 };
+
+exports.lookupCustomerByPhone = async (req, res, next) => {
+  try {
+    const response = await customerService.lookupCustomerByPhone({
+      query: req.query,
+    });
+    return res.status(SUCCESS).json(response);
+  } catch (error) {
+    console.log("Error in lookupCustomerByPhone controller", error);
+    return next(error);
+  }
+};
+
+exports.listSalonCustomers = async (req, res, next) => {
+  try {
+    const response = await customerService.listSalonCustomers({
+      query: req.query,
+    });
+    return res.status(SUCCESS).json(response);
+  } catch (error) {
+    console.log("Error in listSalonCustomers controller", error);
+    return next(error);
+  }
+};

@@ -1,5 +1,6 @@
 const { z } = require("zod");
 const { FIELD_LIMITS } = require("../../common/field-limits");
+const { isValidInternationalPhone } = require("../../utils/phone.util");
 
 exports.updateCustomerProfileSchema = z.object({
   body: z
@@ -13,8 +14,8 @@ exports.updateCustomerProfileSchema = z.object({
       phone_number: z
         .string()
         .trim()
-        .max(FIELD_LIMITS.PHONE, `Phone number cannot exceed ${FIELD_LIMITS.PHONE} digits`)
-        .nullable()
+        .max(FIELD_LIMITS.PHONE, `Phone number cannot exceed ${FIELD_LIMITS.PHONE} characters`)
+        .refine((val) => isValidInternationalPhone(val), "Invalid international phone number")
         .optional(),
       gender: z.string().trim().max(50).nullable().optional(),
       profile_image: z

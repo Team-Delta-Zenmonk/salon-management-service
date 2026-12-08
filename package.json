@@ -15,7 +15,6 @@
     "seed": "npx sequelize-cli db:seed:all",
     "seed:undo": "npx sequelize-cli db:seed:undo",
     "seed:undo:all": "npx sequelize-cli db:seed:undo:all",
-    "email:dev": "email dev --dir=templates --port=2525",
     "dispatch-messages": "node message-bus/cli-commands/dispatch-messages.js",
     "handle-messages": "node message-bus/cli-commands/handle-messages.js",
     "expire-subscriptions": "node message-bus/cli-commands/expire-subscriptions.js"
@@ -46,6 +45,7 @@
     "ioredis": "^6.0.0",
     "jsonrepair": "^3.15.0",
     "jsonwebtoken": "^9.0.2",
+    "libphonenumber-js": "^1.13.18",
     "multer": "^2.0.2",
     "node-cron": "^4.2.1",
     "nodemailer": "^7.0.11",
